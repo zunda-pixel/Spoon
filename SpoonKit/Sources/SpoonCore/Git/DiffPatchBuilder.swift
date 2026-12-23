@@ -43,7 +43,9 @@ public enum DiffPatchBuilder {
   }
 
   /// Builds a patch that removes only the selected changed lines from the
-  /// working tree when applied with `git apply -R` (no `--cached`).
+  /// working tree when applied with `git apply -R` (no `--cached`), or from
+  /// the index with `--cached`. An added or untracked file keeps its
+  /// unselected lines.
   ///
   /// The synthetic hunk's new side must match the current worktree exactly,
   /// so unselected additions demote to context (they exist and stay) and
@@ -51,7 +53,7 @@ public enum DiffPatchBuilder {
   ///
   /// `selectedOffsets` are indices into `hunk.lines`; only `.addition` and
   /// `.deletion` offsets count. Returns nil for empty/invalid selections,
-  /// binary or non-`.modified` diffs, and hunks containing
+  /// binary diffs, kinds other than `.modified` and `.added`, and hunks containing
   /// `\ No newline` markers (end-of-file reverse-apply is too error-prone).
   public static func discardPatch(
     for diff: FileDiff,
@@ -60,7 +62,7 @@ public enum DiffPatchBuilder {
   ) -> String? {
     guard
       !diff.isBinary,
-      diff.kind == .modified,
+      diff.kind == .modified || diff.kind == .added,
       let hunk = diff.hunks.first(where: { $0.id == hunkID }),
       !hunk.lines.contains(where: { $0.kind == .noNewlineMarker })
     else { return nil }
@@ -98,8 +100,12 @@ public enum DiffPatchBuilder {
       }
     }
 
-    var text = GitDiffPath.patchHeader(for: diff)
-    text += "@@ -\(hunk.newStart),\(resultCount) +\(hunk.newStart),\(worktreeCount) @@\n"
+    // The file exists on the side being edited even when the diff adds it,
+    // so the header always names it on both sides. A side with no lines
+    // anchors before the hunk.
+    let oldStart = resultCount == 0 ? hunk.newStart - 1 : hunk.newStart
+    var text = GitDiffPath.patchHeader(for: diff, creatingFile: false)
+    text += "@@ -\(oldStart),\(resultCount) +\(hunk.newStart),\(worktreeCount) @@\n"
     text += body
     return text
   }
@@ -111,6 +117,9 @@ public enum DiffPatchBuilder {
   /// unselected deletions demote to context (they are in the index and
   /// stay) and unselected additions are omitted (not in the index and
   /// staying out). Same selection rules and `nil` cases as `discardPatch`.
+  ///
+  /// For an untracked or intent-to-add file the patch creates the index
+  /// entry with just the selected lines.
   public static func stagePatch(
     for diff: FileDiff,
     hunkID: Hunk.ID,
@@ -118,7 +127,7 @@ public enum DiffPatchBuilder {
   ) -> String? {
     guard
       !diff.isBinary,
-      diff.kind == .modified,
+      diff.kind == .modified || diff.kind == .added,
       let hunk = diff.hunks.first(where: { $0.id == hunkID }),
       !hunk.lines.contains(where: { $0.kind == .noNewlineMarker })
     else { return nil }

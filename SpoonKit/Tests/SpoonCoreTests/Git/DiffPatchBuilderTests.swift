@@ -173,10 +173,11 @@ struct DiffPatchBuilderTests {
       DiffPatchBuilder.discardPatch(for: diff, hunkID: hunk.id, selectedOffsets: [1]) == nil
     )
 
-    var added = try twoChangeDiff
-    added.kind = .added
+    var deleted = try twoChangeDiff
+    deleted.kind = .deleted
     #expect(
-      DiffPatchBuilder.discardPatch(for: added, hunkID: added.hunks[0].id, selectedOffsets: [2])
+      DiffPatchBuilder.discardPatch(
+        for: deleted, hunkID: deleted.hunks[0].id, selectedOffsets: [2])
         == nil
     )
   }

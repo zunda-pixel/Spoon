@@ -53,7 +53,15 @@ extension SystemGitClient {
   public func untrackedFileDiff(path: String) async throws -> FileDiff {
     // An extra byte distinguishes a complete file from a preview.
     let data = try workingTreeData(path: path, limit: UntrackedDiffBuilder.maximumBytes + 1)
-    return UntrackedDiffBuilder.make(path: path, data: data)
+    var diff = UntrackedDiffBuilder.make(path: path, data: data)
+    // Staging some of its lines creates the index entry, which needs the mode.
+    let url = repositoryRoot.appending(path: path)
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    let executable = ((attributes[.posixPermissions] as? Int) ?? 0) & 0o100 != 0
+    diff.newMode =
+      attributes[.type] as? FileAttributeType == .typeSymbolicLink
+      ? "120000" : executable ? "100755" : "100644"
+    return diff
   }
 
   public func fileContents(path: String, at version: FileVersion) async throws -> Data {

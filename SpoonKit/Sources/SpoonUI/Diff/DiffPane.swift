@@ -37,7 +37,7 @@ final class DiffPane: NSView {
       guard let self, !file.isBinary,
         !hunk.lines.contains(where: { $0.kind == .noNewlineMarker })
       else { return false }
-      return self.area == nil || self.editable(file)
+      return self.area == nil || self.linesEditable(file)
     }
     patch.onSelection = { [weak self] selection in self?.showSelection(selection) }
     if area != nil {
@@ -64,6 +64,14 @@ final class DiffPane: NSView {
   private func editable(_ file: FileDiff) -> Bool {
     !ignoringWhitespace && !model.diffIgnoresWhitespace && file.kind == .modified && !file.isBinary
       && (area == .staged || area == .unstaged)
+  }
+
+  /// Lines can also be picked from a new file: every line is an addition,
+  /// so the diff is the same whether or not whitespace is ignored.
+  private func linesEditable(_ file: FileDiff) -> Bool {
+    if editable(file) { return true }
+    return file.kind == .added && !file.isBinary && !file.isTruncated
+      && (area == .staged || area == .unstaged || area == .untracked)
   }
 
   private func buttons(_ file: FileDiff, hunk: Hunk) -> [NSView] {
@@ -109,7 +117,7 @@ final class DiffPane: NSView {
 
   /// Shown beside the selected lines of a staged or unstaged hunk.
   private func selectionButtons() -> [NSView] {
-    let stage = area == .unstaged
+    let stage = area != .staged
     let apply = ActionButton(stage ? "Stage" : "Unstage") { [weak self] in self?.applySelection() }
     apply.toolTip = "\(stage ? "Stage" : "Unstage") the selected lines"
     var buttons = [apply]
@@ -151,10 +159,10 @@ final class DiffPane: NSView {
       copyText(selection.offsets.sorted().map { hunk.lines[$0].text }.joined(separator: "\n"))
       return
     }
-    guard !context.busy, editable(file) else { return }
+    guard !context.busy, linesEditable(file) else { return }
     patch.selection = nil
     Task { [model, area] in
-      if area == .unstaged {
+      if area != .staged {
         await model.stageLines(selection.offsets, of: hunk.id, in: file)
       } else {
         await model.unstageLines(selection.offsets, of: hunk.id, in: file)
@@ -163,13 +171,18 @@ final class DiffPane: NSView {
   }
 
   private func discard(_ file: FileDiff, hunk: Hunk, offsets: Set<Int>?) {
-    guard !context.busy, area == .unstaged, editable(file) else { return }
+    let lines = offsets != nil
+    guard !context.busy, area != .staged, lines ? linesEditable(file) : editable(file) else {
+      return
+    }
     let count = offsets?.count ?? DiffPatchBuilder.changedLineOffsets(of: hunk).count
     hostWindow?.confirm(
       "Discard \(count) changed line\(count == 1 ? "" : "s")?",
       "This permanently reverts the selected changes in \(file.path).", action: "Discard Changes"
     ) { [weak self] in
-      guard let self, !context.busy, editable(file), files.contains(file) else { return }
+      guard let self, !context.busy, lines ? linesEditable(file) : editable(file),
+        files.contains(file)
+      else { return }
       patch.selection = nil
       Task { [model] in
         if let offsets {
