@@ -52,11 +52,20 @@ final class HunkView: NSView {
   var onSelect: ((Int, NSEvent.ModifierFlags) -> Void)?
   var onApply: (() -> Void)?
   var onClear: (() -> Void)?
+  /// Selecting text in the code selects the changed lines it covers.
+  var onSelectLines: ((Set<Int>) -> Void)?
+  /// Buttons that act on the selected lines, shown beside their first row.
+  var makeActions: (() -> [NSView])?
+  private var actions: NSView?
+  private var selectedFromText = false
+  /// UTF-16 offset of each line in the code text.
+  private let lineStarts: [Int]
   var selected: Set<Int> = [] {
     didSet {
       if selected != oldValue {
         needsDisplay = true
         updateAccessibility()
+        updateActions()
       }
     }
   }
@@ -75,8 +84,14 @@ final class HunkView: NSView {
       ceil(
         (String(repeating: "0", count: digits) as NSString)
           .size(withAttributes: [.font: DiffTextMetrics.font]).width) + 10
+    var start = 0
+    lineStarts = hunk.lines.map { line in
+      defer { start += line.text.utf16.count + 1 }
+      return start
+    }
     super.init(frame: .zero)
     addSubview(code)
+    code.delegate = self
     code.show(.init(lines: hunk.lines, changedRanges: [:]))
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
@@ -92,7 +107,7 @@ final class HunkView: NSView {
 
   private func helpText() {
     _ = help(
-      "Select changed lines in the gutter. Shift extends and Command toggles. Use arrow keys to navigate, Space to select and Return to apply."
+      "Select changed lines in the gutter or by dragging over the code. Shift extends and Command toggles. Use arrow keys to navigate, Space to select and Return to apply."
     )
   }
 
@@ -100,6 +115,32 @@ final class HunkView: NSView {
     super.layout()
     code.frame = NSRect(
       x: gutterWidth, y: 0, width: max(1, bounds.width - gutterWidth), height: bounds.height)
+    guard let actions, let first = selected.min() else { return }
+    // Keep the buttons at the trailing edge of the viewport while the code
+    // scrolls sideways, and inside the hunk when its last line is selected.
+    let size = actions.fittingSize
+    let y = min(CGFloat(first) * DiffTextMetrics.rowHeight + 2, bounds.height - size.height)
+    actions.frame = NSRect(
+      origin: NSPoint(x: max(gutterWidth, visibleRect.maxX - size.width - 12), y: max(0, y)),
+      size: size)
+  }
+
+  /// The viewport moved without changing this view's frame.
+  func viewportChanged() {
+    if actions != nil { needsLayout = true }
+  }
+
+  private func updateActions() {
+    if selected.isEmpty {
+      actions?.removeFromSuperview()
+      actions = nil
+      selectedFromText = false
+    } else if actions == nil, let views = makeActions?(), !views.isEmpty {
+      let bar = row(views, spacing: 4)
+      addSubview(bar)
+      actions = bar
+    }
+    needsLayout = true
   }
 
   func highlight(_ enabled: Bool) {
@@ -233,5 +274,25 @@ final class HunkView: NSView {
       ? "Added line \(line.newLine ?? 0)" : "Removed line \(line.oldLine ?? 0)"
     setAccessibilityValue("\(location), \(line.text), \(selected.count) selected")
     unsafe NSAccessibility.post(element: self, notification: .valueChanged)
+  }
+}
+
+extension HunkView: NSTextViewDelegate {
+  func textViewDidChangeSelection(_ notification: Notification) {
+    guard let onSelectLines else { return }
+    let range = code.selectedRange()
+    func line(at location: Int) -> Int { (lineStarts.lastIndex { $0 <= location }) ?? 0 }
+    let lines =
+      range.length > 0
+      ? Set(changed.filter { (line(at: range.location)...line(at: range.upperBound - 1)) ~= $0 })
+      : []
+    if !lines.isEmpty {
+      selectedFromText = true
+      onSelectLines(lines)
+    } else if selectedFromText {
+      // Lines picked in the gutter stay selected when the text selection ends.
+      selectedFromText = false
+      onClear?()
+    }
   }
 }

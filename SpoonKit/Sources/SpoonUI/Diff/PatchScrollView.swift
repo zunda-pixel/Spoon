@@ -41,6 +41,9 @@ final class PatchScrollView: NSScrollView {
   var canSelect: ((FileDiff, Hunk) -> Bool)?
   var onSelection: ((DiffLineSelection?) -> Void)?
   var onApply: (() -> Void)?
+  /// Buttons shown beside the selected lines of a hunk. When set, selecting
+  /// text in a selectable hunk also selects its changed lines.
+  var lineActions: ((FileDiff, Hunk) -> [NSView])?
   var highlights = false {
     didSet { if oldValue != highlights { updateCode() } }
   }
@@ -206,6 +209,7 @@ final class PatchScrollView: NSScrollView {
         rect.size.width = document.frame.width
       }
       if view.frame != rect { view.frame = rect }
+      (view as? HunkView)?.viewportChanged()
     }
   }
 
@@ -219,8 +223,17 @@ final class PatchScrollView: NSScrollView {
       return hunkHeader(file, hunk: file.hunks[offset], index: index)
     case .code(let offset):
       let hunk = file.hunks[offset]
-      let code = HunkView(hunk: hunk, selectable: canSelect?(file, hunk) == true)
+      let selectable = canSelect?(file, hunk) == true
+      let code = HunkView(hunk: hunk, selectable: selectable)
       code.highlight(highlights)
+      if selectable, let lineActions {
+        code.makeActions = { lineActions(file, hunk) }
+        code.onSelectLines = { [weak self] lines in
+          guard let self, let anchor = lines.min() else { return }
+          selection = DiffLineSelection(
+            fileID: file.id, hunkID: hunk.id, offsets: lines, anchor: anchor)
+        }
+      }
       code.selected = selectedOffsets(file, hunk: hunk)
       code.onSelect = { [weak self] line, flags in
         guard let self else { return }

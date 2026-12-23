@@ -40,6 +40,9 @@ final class DiffPane: NSView {
       return self.area == nil || self.editable(file)
     }
     patch.onSelection = { [weak self] selection in self?.showSelection(selection) }
+    if area != nil {
+      patch.lineActions = { [weak self] _, _ in self?.selectionButtons() ?? [] }
+    }
     patch.onApply = { [weak self] in self?.applySelection() }
     trackUI { [weak self] in
       guard let self else { return }
@@ -104,32 +107,38 @@ final class DiffPane: NSView {
     return (file, hunk)
   }
 
+  /// Shown beside the selected lines of a staged or unstaged hunk.
+  private func selectionButtons() -> [NSView] {
+    let stage = area == .unstaged
+    let apply = ActionButton(stage ? "Stage" : "Unstage") { [weak self] in self?.applySelection() }
+    apply.toolTip = "\(stage ? "Stage" : "Unstage") the selected lines"
+    var buttons = [apply]
+    if stage {
+      let discard = ActionButton("Discard Changes…") { [weak self] in
+        guard let self, let selection = patch.selection, let (file, hunk) = selected(selection)
+        else { return }
+        discard(file, hunk: hunk, offsets: selection.offsets)
+      }
+      discard.toolTip = "Discard the selected lines"
+      buttons.append(discard)
+    }
+    for button in buttons { button.controlSize = .small }
+    return buttons
+  }
+
+  /// A commit's lines can only be copied, from a bar above the patch.
   private func showSelection(_ selection: DiffLineSelection?) {
+    guard area == nil else { return }
     selectedLines.isHidden = selection == nil
-    guard let selection, let (file, hunk) = selected(selection) else {
+    guard let selection else {
       selectedLines.replace(with: [])
       return
     }
     let count = selection.offsets.count
-    let action = area == .unstaged ? "Stage" : area == .staged ? "Unstage" : "Copy"
-    var buttons = [
-      ActionButton("\(action) Selected Lines") { [weak self] in self?.applySelection() }
+    let buttons = [
+      ActionButton("Copy Selected Lines") { [weak self] in self?.applySelection() },
+      ActionButton("Deselect") { [weak self] in self?.patch.selection = nil },
     ]
-    if area == .unstaged {
-      buttons.append(
-        ActionButton("Discard Selected Lines…") { [weak self] in
-          self?.discard(file, hunk: hunk, offsets: selection.offsets)
-        })
-    }
-    if area != nil {
-      for button in buttons {
-        trackUI { [weak self, weak button] in
-          guard let self else { return }
-          button?.isEnabled = !self.context.busy && self.editable(file)
-        }
-      }
-    }
-    buttons.append(ActionButton("Deselect") { [weak self] in self?.patch.selection = nil })
     for button in buttons { button.controlSize = .small }
     let summary = label(
       "\(count) \(count == 1 ? "line" : "lines") selected", .callout, color: .secondaryLabelColor)

@@ -49,6 +49,34 @@ struct PatchScrollViewTests {
     #expect(selection == nil)
   }
 
+  @MainActor @Test func selectingTextSelectsItsChangedLinesAndShowsTheirActions() throws {
+    _ = NSApplication.shared
+    let patch = PatchScrollView()
+    patch.frame = NSRect(x: 0, y: 0, width: 500, height: 420)
+    patch.canSelect = { _, _ in true }
+    let stage = NSButton(title: "Stage", target: nil, action: nil)
+    patch.lineActions = { _, _ in [stage] }
+    patch.show([FileDiff(path: "file", hunks: [hunk()])])
+    patch.layoutSubtreeIfNeeded()
+    let view = try #require(patch.documentView?.subviews.compactMap { $0 as? HunkView }.first)
+    let code = try #require(view.subviews.compactMap { $0 as? DiffCodeTextView }.first)
+
+    // "header\nold\nnew\nseparator\nextra": from inside "old" to inside "separator".
+    code.setSelectedRange(NSRange(location: 8, length: 10))
+    #expect(patch.selection?.offsets == [1, 2])
+    #expect(stage.isDescendant(of: view))
+
+    // Only context lines are covered, so nothing can be staged.
+    code.setSelectedRange(NSRange(location: 0, length: 3))
+    #expect(patch.selection == nil)
+    #expect(!stage.isDescendant(of: view))
+
+    // A collapsed text selection keeps lines picked in the gutter.
+    view.onSelect?(4, [])
+    code.setSelectedRange(NSRange(location: 0, length: 0))
+    #expect(patch.selection?.offsets == [4])
+  }
+
   @MainActor @Test func keyboardSelectionIsLocalToTheFocusedHunk() throws {
     _ = NSApplication.shared
     let patch = PatchScrollView()
