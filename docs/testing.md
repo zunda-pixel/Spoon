@@ -18,9 +18,16 @@
 - **Services** — GitHub, AI provider, process runner, and repository watcher
   tests cover their isolated boundaries.
 
-`SpoonIntentTests` covers App Intent parameter and model behavior separately.
-Live AI and live intent tests require their external tools or environment and
-are not part of the default core CI command.
+`SpoonUITests` builds AppKit controls on the main actor. `WorkspaceTests`
+creates isolated repositories, exercises staging and conflict resolution
+through the actual view controllers, then compares the Git index with the
+working files. Cases include unstaging a rename, custom conflict marker
+widths, binary conflicts, deletions and symbolic links. Other suites cover
+keyboard and pointer selection, patch virtualization, list updates,
+navigation, layouts, forms and rebase ordering.
+
+`SpoonIntentTests` covers App Intent parameters and model behavior. Live AI
+and live intent tests are opt-in and remain disabled during normal CI runs.
 
 ## Required local and CI checks
 
@@ -28,8 +35,8 @@ Run the same package checks as `.github/workflows/ci.yml`:
 
 ```sh
 cd SpoonKit
-swift build --target SpoonUI
-swift test --test-product SpoonCoreTests
+swift build
+swift test
 cd ..
 git diff --check
 ```
@@ -49,18 +56,27 @@ not read or modify the contributor's working repository.
 
 ## Manual smoke test
 
-Automated tests do not validate macOS interaction, VoiceOver output, or every
-external CLI. Before a release, exercise a disposable repository:
+Use a disposable repository to verify desktop interactions, VoiceOver output
+and external integrations before a release.
 
-1. Open, initialize, and clone repositories; confirm recent items and
-   repository-titled windows.
+1. Use `open -a Spoon /path/to/repo` both before and after launching Spoon.
+   Confirm that each folder reaches the intended window. Initialize and clone
+   repositories, then check recent items and repository titles.
 2. Stage and unstage files, hunks, and lines with pointer, Return, context
-   menus, and drag and drop. Verify discard confirmations.
+   menus, and drag and drop. Include a partially staged file selected on
+   both sides of the index. Verify the result with `git diff` and
+   `git diff --cached`. Check that cancelling discard leaves both intact.
+   Include paths containing spaces, non-ASCII characters and literal
+   wildcards. Verify that unrelated paths keep their contents.
 3. Commit and amend; fetch, pull, push, and force-push-with-lease confirmation.
 4. Browse history, file history, reflog, commit details, branches, tags,
-   stashes, remotes, sparse checkout, and linked worktrees.
+   stashes, remotes, sparse checkout, and linked worktrees. Double-click
+   between linked worktrees with different drafts and selections. Check
+   sidebar visibility and column widths when returning to each tree.
 5. Start a merge or interactive rebase that pauses. Verify conflict state and
    Continue, Skip, and Abort from both the banner and Repository menu.
+   Resolve one text block and compare the working file and index before
+   marking it resolved. For a modify/delete conflict check both choices.
 6. Verify Repository and View menu shortcuts in more than one repository
    window. Disabled items must follow the focused window and busy/sequencer
    state.
