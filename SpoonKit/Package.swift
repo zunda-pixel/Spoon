@@ -13,18 +13,18 @@ let swiftSettings: [SwiftSetting] = [
   .enableUpcomingFeature("ImmutableWeakCaptures"),
   .defaultIsolation(nil),
   .strictMemorySafety(),
-  .treatAllWarnings(as: .error)
+  .treatAllWarnings(as: .error),
 ]
 
 let package = Package(
   name: "SpoonKit",
   defaultLocalization: "en",
   platforms: [
-    .macOS(.v27),
+    .macOS(.v27)
   ],
   products: [
     .library(name: "SpoonIntent", targets: ["SpoonIntent"]),
-    .library(name: "SpoonUI", targets: ["SpoonUI"])
+    .library(name: "SpoonUI", targets: ["SpoonUI"]),
   ],
   dependencies: [
     .package(url: "https://github.com/square/Valet.git", from: "5.0.0"),
@@ -34,6 +34,7 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.0.0"),
     .package(url: "https://github.com/swiftlang/swift-subprocess.git", from: "1.0.0"),
     .package(url: "https://github.com/apple/swift-async-algorithms.git", from: "1.0.0"),
+    .package(url: "https://github.com/zunda-pixel/ApplePrivateAPI.git", exact: "0.1.2"),
     .package(url: "https://github.com/usagimaru/MacAppSettingsUI.git", from: "2.1.0"),
     .package(url: "https://github.com/zunda-pixel/LicenseProvider.git", from: "1.6.0"),
     .package(url: "https://github.com/apple/swift-collections.git", from: "1.7.1"),
@@ -71,7 +72,7 @@ let package = Package(
     .target(
       name: "SpoonIntent",
       dependencies: [
-        .target(name: "SpoonCore"),
+        .target(name: "SpoonCore")
       ],
       swiftSettings: swiftSettings
     ),
@@ -87,6 +88,7 @@ let package = Package(
       name: "SpoonUI",
       dependencies: [
         .target(name: "SpoonCore"),
+        .product(name: "AppKitPrivate", package: "ApplePrivateAPI"),
         .product(name: "MacAppSettingsUI", package: "MacAppSettingsUI"),
         .product(name: "AsyncOperations", package: "swift-async-operations"),
         .product(name: "OrderedCollections", package: "swift-collections"),

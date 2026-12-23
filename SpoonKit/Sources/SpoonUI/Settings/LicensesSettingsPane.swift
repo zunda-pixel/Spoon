@@ -1,24 +1,25 @@
 import AppKit
 import MacAppSettingsUI
-import SwiftUI
 
-/// The licenses of the packages Spoon is built with, generated at build
-/// time by LicenseProvider.
+/// Browse the licenses collected by LicenseProvider at build time.
 @MainActor
 final class LicensesSettingsPane: SettingsPaneViewController {
   private static let defaultPaneSize = NSSize(width: 680, height: 460)
+  private let packages = LicenseProvider.packages
+  private let list = ListPane("Packages")
+  private let name = label("", .headline)
+  private let license = TextPane("License", code: true)
+  private let open = ActionButton("Open Repository", symbol: "arrow.up.right.square")
 
   init() {
     super.init(nibName: nil, bundle: nil)
     tabName = String(localized: "Licenses")
-    tabImage = NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil)
+    tabImage = symbol("doc.text")
     tabIdentifier = "licenses"
     isResizableView = true
   }
 
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not used")
-  }
+  required init?(coder: NSCoder) { fatalError() }
 
   override func loadView() {
     view = NSView(frame: NSRect(origin: .zero, size: Self.defaultPaneSize))
@@ -26,79 +27,39 @@ final class LicensesSettingsPane: SettingsPaneViewController {
       view.widthAnchor.constraint(greaterThanOrEqualToConstant: 520),
       view.heightAnchor.constraint(greaterThanOrEqualToConstant: 320),
     ])
+    list.cell = { [weak self] index in label(self?.packages[index].name ?? "") }
+    list.selected = { [weak self] indexes in
+      if let index = indexes.first { self?.showPackage(at: index) }
+    }
+    let content = column([row([name.flexible(), open]).inset(10), divider(), license], spacing: 0)
+    let split = NSSplitView(frame: view.bounds)
+    split.isVertical = true
+    split.dividerStyle = .thin
+    split.addArrangedSubview(list)
+    split.addArrangedSubview(content)
+    list.widthAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
+    list.widthAnchor.constraint(lessThanOrEqualToConstant: 280).isActive = true
+    content.widthAnchor.constraint(greaterThanOrEqualToConstant: 300).isActive = true
+    split.pin(to: view)
+    split.setPosition(210, ofDividerAt: 0)
+    list.reload(packages.count, selection: [0], empty: "No packages")
+    if !packages.isEmpty { showPackage(at: 0) }
   }
 
   override func buildPaneContent() {
-    // A pane can be built again after a cancelled load.
-    view.subviews.forEach { $0.removeFromSuperview() }
-
-    let hostingView = NSHostingView(rootView: LicensesView(packages: LicenseProvider.packages))
-    hostingView.sizingOptions = []
-    hostingView.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(hostingView)
-    NSLayoutConstraint.activate([
-      hostingView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      hostingView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      hostingView.topAnchor.constraint(equalTo: view.topAnchor),
-      hostingView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-    ])
-
-    // Switching tabs hands over the previous pane's frame, so the size is
-    // declared again.
     view.setFrameSize(Self.defaultPaneSize)
     capturePreferredPaneSize()
   }
-}
 
-/// Package names on the left, the selected one's license on the right.
-@MainActor
-private struct LicensesView: View {
-  let packages: [Package]
-  @State private var selection: Package.ID?
-
-  var body: some View {
-    HSplitView {
-      List(packages, selection: $selection) { package in
-        Text(package.name)
-      }
-      .frame(minWidth: 180, idealWidth: 200, maxWidth: 280)
-
-      Group {
-        if let package = packages.first(where: { $0.id == selection }) {
-          detail(package)
-        } else {
-          ContentUnavailableView(
-            "Select a Package",
-            systemImage: "doc.text",
-            description: Text("\(packages.count) open source packages are part of Spoon.")
-          )
-        }
-      }
-      .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .onAppear { selection = selection ?? packages.first?.id }
-  }
-
-  private func detail(_ package: Package) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        Text(package.name)
-          .font(.headline)
-        Spacer()
-        if case .remoteSourceControl(let location) = package.kind {
-          Link("Open Repository", destination: location)
-        }
-      }
-      .padding(12)
-      Divider()
-      ScrollView {
-        // The generated text indents its first line.
-        Text(package.license.trimmingCharacters(in: .whitespacesAndNewlines))
-          .font(.callout.monospaced())
-          .textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(12)
-      }
+  private func showPackage(at index: Int) {
+    let package = packages[index]
+    name.stringValue = package.name
+    license.text = package.license.trimmed
+    if case .remoteSourceControl(let url) = package.kind {
+      open.isHidden = false
+      open.onPress = { NSWorkspace.shared.open(url) }
+    } else {
+      open.isHidden = true
     }
   }
 }

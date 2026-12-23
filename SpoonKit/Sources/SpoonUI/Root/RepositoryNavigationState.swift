@@ -10,7 +10,8 @@ enum SidebarItem: Hashable {
   case tag(String)
   case pullRequests
   case remote(String)
-  case stash(Int)
+  // Stack positions change whenever another window saves or drops a stash.
+  case stash(ObjectID)
 }
 
 extension SidebarItem {
@@ -25,7 +26,7 @@ extension SidebarItem {
     case .tag(let name): "5" + name
     case .pullRequests: "6"
     case .remote(let name): "7" + name
-    case .stash(let index): "8" + String(index)
+    case .stash(let target): "8" + target.rawValue
     }
   }
 }
@@ -40,7 +41,7 @@ struct HistoryFocus: Hashable {
 @MainActor
 @Observable
 final class RepositoryNavigationState {
-  enum ActiveSheet: Hashable, Identifiable {
+  enum ActiveSheet: Hashable {
     case newBranch(startPoint: String?)
     case sparseCheckout
     case stashChanges(paths: [String])
@@ -80,96 +81,31 @@ final class RepositoryNavigationState {
     case tag(Commit)
     case reset(target: ObjectID, description: String)
     case deleteBranches([Branch])
-
-    var id: String {
-      switch self {
-      case .newBranch(let startPoint):
-        "new-branch:\(startPoint ?? "HEAD")"
-      case .sparseCheckout:
-        "sparse-checkout"
-      case .stashChanges(let paths):
-        "stash-changes:\(paths.joined(separator: "\u{0}"))"
-      case .dropLargeBlobs:
-        "drop-large-blobs"
-      case .backfill:
-        "backfill"
-      case .fileHistory(let path):
-        "file-history:\(path)"
-      case .blame(let path):
-        "blame:\(path)"
-      case .addRemote:
-        "add-remote"
-      case .addWorktree(let branch):
-        "add-worktree:\(branch.id)"
-      case .addRemoteWorktree(let selection):
-        "add-remote-worktree:\(selection.id)"
-      case .renameBranch(let branch):
-        "rename-branch:\(branch.id)"
-      case .deleteBranch(let branch):
-        "delete-branch:\(branch.id)"
-      case .deleteMergedBranches:
-        "delete-merged-branches"
-      case .codeSearch:
-        "code-search"
-      case .fetchHistory:
-        "fetch-history"
-      case .maintenance:
-        "maintenance"
-      case .bisectRun:
-        "bisect-run"
-      case .ignoredFiles:
-        "ignored-files"
-      case .contributors:
-        "contributors"
-      case .repositorySettings:
-        "repository-settings"
-      case .stashBranch(let stash):
-        "stash-branch:\(stash.target.rawValue)"
-      case .lineHistory(let path, let lines):
-        "line-history:\(path):\(lines.lowerBound)-\(lines.upperBound)"
-      case .addSubmodule:
-        "add-submodule"
-      case .deleteWorktree(let worktree):
-        "delete-worktree:\(worktree.id)"
-      case .lockWorktree(let worktree):
-        "lock-worktree:\(worktree.id)"
-      case .renameRemoteBranch(let selection):
-        "rename-remote-branch:\(selection.id)"
-      case .mergeBranch(let branch):
-        "merge-branch:\(branch.id)"
-      case .compareBranchVersions(let branch):
-        "compare-branch-versions:\(branch.id)"
-      case .replayBranch(let branch):
-        "replay-branch:\(branch.id)"
-      case .rebase(let commit):
-        "rebase:\(commit.id)"
-      case .autosquash:
-        "autosquash"
-      case .startBisect(let commit):
-        "start-bisect:\(commit.id)"
-      case .moveBranch(let branch, let commit):
-        "move-branch:\(branch.id):\(commit.id)"
-      case .dropCommit(let commit):
-        "drop-commit:\(commit.id)"
-      case .fixupCommit(let commit):
-        "fixup-commit:\(commit.id)"
-      case .rewordCommit(let commit):
-        "reword-commit:\(commit.id)"
-      case .tag(let commit):
-        "tag:\(commit.id)"
-      case .reset(let target, _):
-        "reset:\(target.rawValue)"
-      case .deleteBranches(let branches):
-        "delete-branches:\(branches.map(\.id).joined(separator: "\u{0}"))"
-      }
-    }
   }
 
-  enum Confirmation: String, Identifiable {
-    case forcePush
-    case abortSequencer
+  /// A double click visits the row on its first click. When the second
+  /// click opens another worktree, keep the location from before the visit.
+  struct Location: Equatable {
+    let primary: SidebarItem?
+    let sidebar: Set<SidebarItem>
+    let commit: String?
+    let commits: Set<String>
+    let focus: HistoryFocus?
+  }
 
-    var id: Self { self }
+  var location: Location {
+    get {
+      Location(
+        primary: primarySidebarSelection, sidebar: storedSidebarSelections,
+        commit: primaryCommitID, commits: storedCommitIDs, focus: historyFocus)
+    }
+    set {
+      primarySidebarSelection = newValue.primary
+      storedSidebarSelections = newValue.sidebar
+      primaryCommitID = newValue.commit
+      storedCommitIDs = newValue.commits
+      historyFocus = newValue.focus
+    }
   }
 
   /// The sidebar row whose content the window shows.
@@ -229,17 +165,19 @@ final class RepositoryNavigationState {
   var fileSelections: Set<RepositoryModel.FileSelection> = []
   var selectedPRNumber: Int?
   var historyFocus: HistoryFocus?
-  var activeSheet: ActiveSheet?
-  var confirmation: Confirmation?
-  var deletingTag: Tag?
-  var deletingRemoteTag: RemoteTagSelection?
+  var commitToReveal: ObjectID?
+
+  func revealInHistory(_ oid: ObjectID) {
+    select(.history)
+    selectedCommitID = oid.rawValue
+    commitToReveal = oid
+  }
+  @ObservationIgnored var showSheet: ((ActiveSheet) -> Void)?
+  var commitDraft = ""
+  var amending = false
 
   func present(_ sheet: ActiveSheet) {
-    activeSheet = sheet
-  }
-
-  func confirm(_ confirmation: Confirmation) {
-    self.confirmation = confirmation
+    showSheet?(sheet)
   }
 
   func select(_ item: SidebarItem) {

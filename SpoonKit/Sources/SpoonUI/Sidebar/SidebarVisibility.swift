@@ -1,20 +1,35 @@
-import SwiftUI
+import AppKit
+import Observation
 
-/// `@AppStorage` keys for Workspace sidebar rows the user can hide.
-enum SidebarVisibilityKey {
-  static let showsReflog = "sidebar.showsReflog"
-  static let showsPullRequests = "sidebar.showsPullRequests"
-}
-
-/// Toggles for the optional Workspace rows, shared by the View menu and the
-/// sidebar's context menu.
 @MainActor
-struct SidebarVisibilityToggles: View {
-  @AppStorage(SidebarVisibilityKey.showsReflog) private var showsReflog = true
-  @AppStorage(SidebarVisibilityKey.showsPullRequests) private var showsPullRequests = true
+@Observable
+final class SidebarVisibility {
+  static let shared = SidebarVisibility()
+  private static let reflogKey = "sidebar.showsReflog"
+  private static let pullKey = "sidebar.showsPullRequests"
+  var reflog = UserDefaults.standard.object(forKey: reflogKey) as? Bool ?? true {
+    didSet { UserDefaults.standard.set(reflog, forKey: Self.reflogKey) }
+  }
+  var pullRequests = UserDefaults.standard.object(forKey: pullKey) as? Bool ?? true {
+    didSet { UserDefaults.standard.set(pullRequests, forKey: Self.pullKey) }
+  }
 
-  var body: some View {
-    Toggle("Reflog", isOn: $showsReflog)
-    Toggle("Pull Requests", isOn: $showsPullRequests)
+  func addOptions(to menu: NSMenu) {
+    menu.group("Show in Sidebar") { menu in
+      menu.command(
+        "Reflog", checked: reflog,
+        validate: { [self] item in
+          item.state = reflog ? .on : .off
+          return true
+        }
+      ) { [self] in reflog.toggle() }
+      menu.command(
+        "Pull Requests", checked: pullRequests,
+        validate: { [self] item in
+          item.state = pullRequests ? .on : .off
+          return true
+        }
+      ) { [self] in pullRequests.toggle() }
+    }
   }
 }

@@ -1,52 +1,6 @@
-import SwiftUI
+import AppKit
 
-/// Measures controls at their ideal size, then wraps instead of truncating labels.
-/// Layout owns measurement and placement; no geometry is copied into view state.
-struct WrappingLayout: Layout {
-  var spacing: CGFloat = 8
-
-  struct Cache {
-    var idealSizes: [CGSize]
-  }
-
-  func makeCache(subviews: Subviews) -> Cache {
-    Cache(idealSizes: subviews.map { $0.sizeThatFits(.unspecified) })
-  }
-
-  func updateCache(_ cache: inout Cache, subviews: Subviews) {
-    cache = makeCache(subviews: subviews)
-  }
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-    arrangement(width: proposal.width, subviews: subviews, cache: cache).size
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
-  ) {
-    let arrangement = arrangement(width: bounds.width, subviews: subviews, cache: cache)
-    for (index, subview) in subviews.enumerated() {
-      let frame = arrangement.frames[index]
-      subview.place(
-        at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-        anchor: .topLeading,
-        proposal: ProposedViewSize(frame.size)
-      )
-    }
-  }
-
-  private func arrangement(width: CGFloat?, subviews: Subviews, cache: Cache) -> Arrangement {
-    let limit = width.flatMap { $0.isFinite ? max(0, $0) : nil }
-    let sizes = subviews.enumerated().map { index, subview in
-      let ideal = cache.idealSizes[index]
-      if let limit, ideal.width > limit {
-        return subview.sizeThatFits(ProposedViewSize(width: limit, height: nil))
-      }
-      return ideal
-    }
-    return Arrangement(sizes: sizes, width: limit, spacing: spacing)
-  }
-
+final class WrappingLayout: NSView {
   /// Pure placement calculation, shared by measurement and placement.
   struct Arrangement {
     let frames: [CGRect]
@@ -74,48 +28,51 @@ struct WrappingLayout: Layout {
       self.size = CGSize(width: usedWidth, height: y + rowHeight)
     }
   }
-}
+  private let spacing: CGFloat
+  private let alignsLastGroup: Bool
+  override var isFlipped: Bool { true }
 
-/// A message/options group and an actions group share a row when both fit.
-/// Keeps one subtree alive while resizing, including menus and focused controls.
-struct AdaptiveActionsLayout: Layout {
-  var spacing: CGFloat = 12
-  var rowSpacing: CGFloat = 8
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    guard subviews.count == 2 else { return .zero }
-    let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
-    let width =
-      proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil }
-      ?? (ideal[0].width + spacing + ideal[1].width)
-    if ideal[0].width + spacing + ideal[1].width <= width {
-      return CGSize(width: width, height: max(ideal[0].height, ideal[1].height))
-    }
-    let sizes = subviews.map {
-      $0.sizeThatFits(ProposedViewSize(width: width, height: nil))
-    }
-    return CGSize(width: width, height: sizes[0].height + rowSpacing + sizes[1].height)
+  init(_ views: [NSView], spacing: CGFloat = 8, alignsLastGroup: Bool = false) {
+    self.spacing = spacing
+    self.alignsLastGroup = alignsLastGroup
+    super.init(frame: .zero)
+    for view in views { addSubview(view) }
+    setContentCompressionResistancePriority(.required, for: .vertical)
   }
 
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    guard subviews.count == 2 else { return }
-    let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
-    let fits = ideal[0].width + spacing + ideal[1].width <= bounds.width
-    let leadingProposal = ProposedViewSize(width: fits ? ideal[0].width : bounds.width, height: nil)
-    let leadingSize = subviews[0].sizeThatFits(leadingProposal)
-    subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: leadingProposal)
-    let actionsWidth = fits ? bounds.width - leadingSize.width - spacing : bounds.width
-    let actionsProposal = ProposedViewSize(width: actionsWidth, height: nil)
-    let actionsSize = subviews[1].sizeThatFits(actionsProposal)
-    subviews[1].place(
-      at: CGPoint(
-        x: bounds.maxX - actionsSize.width,
-        y: fits ? bounds.minY : bounds.minY + leadingSize.height + rowSpacing
-      ),
-      anchor: .topLeading,
-      proposal: actionsProposal
-    )
+  required init?(coder: NSCoder) { fatalError() }
+
+  func arrangement(width: CGFloat?) -> Arrangement {
+    let sizes = subviews.filter { !$0.isHidden }.map { view -> CGSize in
+      if let group = view as? WrappingLayout {
+        return group.arrangement(width: width).size
+      }
+      return view.fittingSize
+    }
+    return Arrangement(sizes: sizes, width: width, spacing: spacing)
+  }
+
+  override var intrinsicContentSize: NSSize {
+    let size = arrangement(width: bounds.width > 0 ? bounds.width : nil).size
+    return NSSize(width: NSView.noIntrinsicMetric, height: size.height)
+  }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    let previous = bounds.width
+    super.setFrameSize(newSize)
+    if previous != newSize.width { invalidateIntrinsicContentSize() }
+  }
+
+  override func layout() {
+    super.layout()
+    let views = subviews.filter { !$0.isHidden }
+    let frames = arrangement(width: bounds.width).frames
+    for (index, view) in views.enumerated() {
+      var frame = frames[index]
+      if alignsLastGroup && index == views.count - 1 {
+        frame.origin.x = max(frame.origin.x, bounds.width - frame.width)
+      }
+      view.frame = frame
+    }
   }
 }

@@ -1,12 +1,5 @@
 import SpoonCore
 
-struct RemoteTagSelection: Identifiable {
-  let tag: Tag
-  let remote: Remote
-
-  var id: String { "\(remote.name)\u{0}\(tag.name)" }
-}
-
 struct RemoteBranchSelection: Hashable, Identifiable {
   let remote: Remote
   let branch: Branch

@@ -1,13 +1,5 @@
 import SpoonCore
 
-/// A pending "take one side" resolution awaiting confirmation.
-struct ConflictResolutionRequest: Hashable, Identifiable {
-  let entry: FileStatusEntry
-  let side: FileStatusEntry.ConflictSide
-
-  var id: String { "\(entry.path)|\(side.rawValue)" }
-}
-
 extension FileStatusEntry.ConflictSide {
   /// What this side means for the operation in progress. During a rebase,
   /// git's "ours" is the branch being rebased onto and "theirs" is the
