@@ -27,10 +27,10 @@ jobs:
         with:
           xcode-version: "27.1"
 
-      - name: Build SpoonUI
+      - name: Build SpoonKit
         working-directory: SpoonKit
         run: swift build
 
-      - name: Test SpoonCore
+      - name: Test SpoonKit
         working-directory: SpoonKit
-        run: swift test --filter SpoonCoreTests
+        run: swift test

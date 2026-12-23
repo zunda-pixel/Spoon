@@ -10,8 +10,9 @@ public protocol GitWorkingTreeClient: Sendable {
   func status() async throws -> WorkingTreeStatus
 
   /// Working-tree patch: index vs HEAD when `staged`, else worktree vs index.
-  /// `path` narrows to one file; `nil` diffs everything.
-  func diffWorkingTree(path: String?, staged: Bool, options: DiffOptions) async throws -> [FileDiff]
+  /// Pass both paths for a rename, or an empty list to diff everything.
+  func diffWorkingTree(paths: [String], staged: Bool, options: DiffOptions) async throws
+    -> [FileDiff]
   /// Synthesized all-added diff for an untracked file.
   func untrackedFileDiff(path: String) async throws -> FileDiff
   /// The raw bytes of `path` at `version`, e.g. to preview a binary diff.
@@ -27,6 +28,8 @@ public protocol GitWorkingTreeClient: Sendable {
   /// the path when `side` has no version (`sideHasFile == false`).
   func resolveConflict(path: String, using side: FileStatusEntry.ConflictSide, sideHasFile: Bool)
     async throws
+  /// Width of conflict markers in this path, including Git attributes.
+  func conflictMarkerSize(path: String) async throws -> Int
   /// Rewrites a conflicted path with fresh conflict markers, undoing any
   /// edits made while resolving it (`git checkout --merge`).
   func restoreConflictMarkers(path: String) async throws
@@ -444,8 +447,10 @@ extension GitWorkingTreeClient {
     try await commit(message: message, options: CommitOptions(amend: amend))
   }
 
-  public func diffWorkingTree(path: String?, staged: Bool) async throws -> [FileDiff] {
-    try await diffWorkingTree(path: path, staged: staged, options: .standard)
+  public func diffWorkingTree(
+    path: String?, staged: Bool, options: DiffOptions = .standard
+  ) async throws -> [FileDiff] {
+    try await diffWorkingTree(paths: path.map { [$0] } ?? [], staged: staged, options: options)
   }
 }
 

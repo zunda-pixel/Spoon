@@ -14,8 +14,7 @@ public final class SettingsWindowPresenter {
   private init() {}
 
   /// Shows the window, building it the first time.
-  /// `openSoftwareUpdate` opens the SwiftUI Software Update window, which
-  /// this AppKit window can't reach through `openWindow` itself.
+  /// The caller owns the single shared Software Update window.
   public func show(appModel: AppModel, openSoftwareUpdate: @escaping () -> Void) {
     let controller =
       controller ?? makeController(appModel: appModel, openSoftwareUpdate: openSoftwareUpdate)

@@ -13,9 +13,7 @@ public enum DiffPatchBuilder {
     let selected = diff.hunks.filter { hunkIDs.contains($0.id) }
     guard !selected.isEmpty, !diff.isBinary else { return nil }
 
-    var text = "diff --git a/\(diff.oldPath ?? diff.path) b/\(diff.path)\n"
-    text += "--- a/\(diff.oldPath ?? diff.path)\n"
-    text += "+++ b/\(diff.path)\n"
+    var text = GitDiffPath.patchHeader(for: diff)
 
     // With earlier hunks omitted, each selected hunk's new-side start
     // shifts by the net delta of the selected hunks before it.
@@ -100,9 +98,7 @@ public enum DiffPatchBuilder {
       }
     }
 
-    var text = "diff --git a/\(diff.path) b/\(diff.path)\n"
-    text += "--- a/\(diff.path)\n"
-    text += "+++ b/\(diff.path)\n"
+    var text = GitDiffPath.patchHeader(for: diff)
     text += "@@ -\(hunk.newStart),\(resultCount) +\(hunk.newStart),\(worktreeCount) @@\n"
     text += body
     return text
@@ -162,9 +158,7 @@ public enum DiffPatchBuilder {
 
     // A side with no lines anchors after `oldStart`; see `patch(for:including:)`.
     let newStart = indexCount == 0 ? hunk.oldStart + 1 : hunk.oldStart
-    var text = "diff --git a/\(diff.path) b/\(diff.path)\n"
-    text += "--- a/\(diff.path)\n"
-    text += "+++ b/\(diff.path)\n"
+    var text = GitDiffPath.patchHeader(for: diff)
     text += "@@ -\(hunk.oldStart),\(indexCount) +\(newStart),\(resultCount) @@\n"
     text += body
     return text

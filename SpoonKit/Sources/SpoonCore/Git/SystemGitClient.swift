@@ -39,12 +39,14 @@ public actor SystemGitClient: GitClient {
   func run(
     _ arguments: [String],
     standardInput: Data? = nil,
+    extraEnvironment: [String: String] = [:],
     timeout: Duration? = .seconds(30)
   ) async throws -> CommandResult {
     var command = GitCommand.make(
       git: git,
       repository: repositoryRoot,
       arguments: arguments,
+      extraEnvironment: extraEnvironment,
       timeout: timeout
     )
     command.standardInput = standardInput
@@ -57,15 +59,18 @@ public actor SystemGitClient: GitClient {
     extraEnvironment: [String: String] = [:],
     timeout: Duration? = .seconds(30)
   ) async throws {
-    var command = GitCommand.make(
-      git: git,
-      repository: repositoryRoot,
-      arguments: arguments,
-      extraEnvironment: extraEnvironment,
-      timeout: timeout
-    )
-    command.standardInput = standardInput
-    _ = try await runner.run(command).checkSuccess(of: command)
+    _ = try await run(
+      arguments, standardInput: standardInput, extraEnvironment: extraEnvironment, timeout: timeout)
   }
 
+  /// `--` ends option parsing, but Git still expands wildcards and pathspec
+  /// magic. A file picked from the UI must only act on that literal path.
+  /// Keep this local to commands that accept selected pathspecs. Code
+  /// search accepts patterns, and check-ignore does not support this flag.
+  @discardableResult
+  func runWithLiteralPaths(
+    _ arguments: [String], timeout: Duration? = .seconds(30)
+  ) async throws -> CommandResult {
+    try await run(arguments, extraEnvironment: ["GIT_LITERAL_PATHSPECS": "1"], timeout: timeout)
+  }
 }

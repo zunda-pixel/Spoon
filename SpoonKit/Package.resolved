@@ -1,6 +1,15 @@
 {
-  "originHash" : "60a1977401604ac875d7e7a39514752604cee8b2990af0464d1a82163d7185dd",
+  "originHash" : "9bead2e42b2f06cfe6892aee22edf8d353f08ff64f6635d372db5f3fd3421b51",
   "pins" : [
+    {
+      "identity" : "appleprivateapi",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/zunda-pixel/ApplePrivateAPI.git",
+      "state" : {
+        "revision" : "3e6888a14feec064efa5993439b40285f1cf4daa",
+        "version" : "0.1.2"
+      }
+    },
     {
       "identity" : "defaults",
       "kind" : "remoteSourceControl",

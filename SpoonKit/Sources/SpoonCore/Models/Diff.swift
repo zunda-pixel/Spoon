@@ -17,6 +17,8 @@ public struct FileDiff: Sendable, Hashable, Identifiable {
   public var oldPath: String? = nil
   public var kind: ChangeKind = .modified
   public var isBinary: Bool = false
+  /// True when only a prefix of an untracked file was loaded for display.
+  public var isTruncated: Bool = false
   public var oldMode: String? = nil
   public var newMode: String? = nil
   public var hunks: [Hunk] = []

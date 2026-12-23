@@ -1,7 +1,7 @@
 public import Foundation
 
 /// An opened local repository. Identity is the canonical root path, which is
-/// also the window value for `WindowGroup(for: Repository.ID.self)`.
+/// also used for window and worktree state.
 public struct Repository: Sendable, Hashable, Identifiable, Codable {
   public var rootURL: URL
 

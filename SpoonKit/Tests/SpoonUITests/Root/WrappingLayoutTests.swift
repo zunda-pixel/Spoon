@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 import Testing
 
 @testable import SpoonUI
@@ -7,42 +7,29 @@ import Testing
 struct WrappingLayoutTests {
   @MainActor
   @Test func stackedActionsCanWrapAcrossMoreThanTwoRows() {
-    let renderer = ImageRenderer(
-      content: AdaptiveActionsLayout {
-        Color.red.frame(width: 40, height: 20)
-        WrappingLayout {
-          Color.blue.frame(width: 60, height: 30)
-          Color.green.frame(width: 60, height: 30)
-          Color.yellow.frame(width: 60, height: 30)
-        }
-      })
-    renderer.proposedSize = ProposedViewSize(width: 100, height: nil)
-    #expect(renderer.cgImage?.width == 100)
-    #expect(renderer.cgImage?.height == 134)
+    let buttons = WrappingLayout((0..<3).map { _ in NSView().sized(width: 60, height: 30) })
+    let layout = WrappingLayout(
+      [NSView().sized(width: 40, height: 20), buttons], alignsLastGroup: true)
+    layout.setFrameSize(NSSize(width: 100, height: 134))
+    layout.layoutSubtreeIfNeeded()
+    #expect(layout.intrinsicContentSize.height == 134)
+    #expect(buttons.frame == CGRect(x: 40, y: 28, width: 60, height: 106))
+    #expect(buttons.subviews.last?.frame.minY == 76)
   }
 
   @MainActor
-  @Test func adaptiveActionsUsesOneRowWhenBothGroupsFit() {
-    let renderer = ImageRenderer(
-      content: AdaptiveActionsLayout {
-        Color.red.frame(width: 60, height: 20)
-        Color.blue.frame(width: 60, height: 30)
-      })
-    renderer.proposedSize = ProposedViewSize(width: 160, height: nil)
-    #expect(renderer.cgImage?.width == 160)
-    #expect(renderer.cgImage?.height == 30)
-  }
-
-  @MainActor
-  @Test func adaptiveActionsStacksGroupsWhenTheyDoNotFit() {
-    let renderer = ImageRenderer(
-      content: AdaptiveActionsLayout {
-        Color.red.frame(width: 60, height: 20)
-        Color.blue.frame(width: 60, height: 30)
-      })
-    renderer.proposedSize = ProposedViewSize(width: 100, height: nil)
-    #expect(renderer.cgImage?.width == 100)
-    #expect(renderer.cgImage?.height == 58)
+  @Test func groupsAdaptInPlaceWhenResizing() {
+    let actions = NSView().sized(width: 60, height: 30)
+    let layout = WrappingLayout(
+      [NSView().sized(width: 60, height: 20), actions], alignsLastGroup: true)
+    layout.setFrameSize(NSSize(width: 160, height: 30))
+    layout.layoutSubtreeIfNeeded()
+    #expect(layout.intrinsicContentSize.height == 30)
+    #expect(actions.frame.origin == CGPoint(x: 100, y: 0))
+    layout.setFrameSize(NSSize(width: 100, height: 58))
+    layout.layoutSubtreeIfNeeded()
+    #expect(layout.intrinsicContentSize.height == 58)
+    #expect(actions.frame.origin == CGPoint(x: 40, y: 28))
   }
 
   @Test func fitsAnExactWidthWithoutWrapping() {

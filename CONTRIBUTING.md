@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-- macOS 26 or later
-- Xcode 26.3 or later with Swift 6.3
+- macOS 27 or later
+- Xcode 27.1 or later with Swift 6.4
 - System `git`
 - Optional `gh`, `claude`, and `codex` CLIs for their integrations
 
@@ -19,8 +19,8 @@
 
 ```sh
 cd SpoonKit
-swift build --target SpoonUI
-swift test --test-product SpoonCoreTests
+swift build
+swift test
 cd ..
 git diff --check
 ```
@@ -38,8 +38,8 @@ swift format lint --recursive Spoon SpoonKit/Sources SpoonKit/Tests
   state are main-actor isolated, while `SystemGitClient` serializes git access.
 - Keep public API additions intentional. Prefer internal access for app-only
   implementation details and document public domain contracts.
-- Use semantic SwiftUI fonts, colors, and materials. Do not hardcode UI colors
-  or text sizes.
+- Use semantic AppKit fonts, colors, and materials. Follow the
+  [AppKit layout notes](docs/appkit-layout.md) for update and selection behavior.
 - Every icon-only action needs a useful VoiceOver label and hint. State must not
   be communicated by color alone, and pointer actions need a menu or keyboard
   equivalent.

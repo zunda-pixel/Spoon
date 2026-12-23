@@ -1,8 +1,8 @@
 # Architecture
 
-Spoon is a macOS SwiftUI app backed by the `SpoonKit` Swift package. The package
+Spoon is a macOS AppKit app backed by the `SpoonKit` Swift package. The package
 separates repository behavior (`SpoonCore`), App Intents (`SpoonIntent`), and
-presentation (`SpoonUI`). The app target owns scene and application lifecycle.
+presentation (`SpoonUI`). The app target starts `NSApplication` and retains the app delegate.
 
 ## Git domain and process boundary
 
@@ -26,20 +26,29 @@ and test doubles. `GitRepositoryLifecycle` handles discovery, initialization,
 and clone operations that do not require an already-open repository client.
 
 `SystemGitClient` is one actor per repository. It owns the git executable,
-repository root, and command runner; actor isolation serializes commands that
-may contend for git's index lock. Shared execution helpers stay in
+repository root and command runner. Git reads can overlap across suspension
+points. The repository model guards against starting another mutation while
+one is running. Shared execution helpers stay in
 `SystemGitClient.swift`, while domain conformances are split into
 `SystemGitClient+WorkingTree.swift`, `+History`, `+Branch`, `+Remote`, `+Tag`,
 `+Worktree`, `+SparseCheckout`, `+Sequencer`, `+Review`, and `+Stash`.
 Lifecycle convenience APIs are in `+Lifecycle`.
 
-Parsers convert stable machine-oriented git output into domain models. Command
-construction and parsing remain outside SwiftUI so they can be tested without
-launching the app.
+Commands that act on selected filenames use `runWithLiteralPaths` so Git
+does not expand a name such as `*.txt`. Code search still accepts patterns.
+A staged rename includes both paths when previewed or unstaged. Stash rows
+are identified by commit ID. Pop, drop and branch check the current stack
+position against that ID before removing an entry.
+
+Parsers convert machine-oriented Git output into domain models. Patch
+parsing and construction preserve quoted paths and CRLF line endings.
+Conflict parsing reads each file’s `conflict-marker-size` attribute.
+The model checks for unresolved blocks before staging. Binary conflicts
+and deletions have explicit whole-file choices.
 
 ## Repository state and stores
 
-`RepositoryModel` is the main-actor facade for one repository window. Its
+`RepositoryModel` is the main-actor facade for one repository or linked worktree. Its
 extensions group refresh, history, diffs, mutations, sequencer, PR, AI, and
 watching behavior instead of growing one monolithic type.
 
@@ -57,31 +66,38 @@ Longer-lived feature state is delegated to focused stores:
 - `AIStore` owns provider registration, activity, and coding-agent errors.
 
 `RepositoryModel` exposes the UI-facing values and operations while preserving
-store ownership. `RepoWatcher` feeds filesystem changes back into `refresh`;
-self-originated events are suppressed while a mutation or refresh is active.
+store ownership. `RepoWatcher` feeds filesystem changes back into `refresh`.
+The watcher skips events during mutations. Refresh requests that arrive
+during a read share a subsequent pass.
 
-## Navigation and presentation
+## Windows and navigation
 
-Each repository window creates one `RepositoryNavigationState`. It owns sidebar
-selection, selected files/revisions/PRs, the active sheet, and window-level
-confirmations. `RepositorySplitView` uses a three-column
-`NavigationSplitView`:
+`SpoonAppDelegate` owns the app model, the main menu, and one
+`RepositoryWindowController` per window or native tab. It queues folders
+delivered to `application(_:open:)` before launch finishes. Finder opens,
+command-line paths and App Intents all reach the same repository opener.
 
-1. `RepoSidebarView` selects workspace and repository scopes.
-2. `RepositoryContentColumn` displays Changes, history, reflog, PRs, remotes,
-   or stashes.
-3. `RepositoryDetailColumn` displays a diff, commit, PR, or selection
-   placeholder.
+`RepositoryWindowController` attaches a `WorkspaceController` after loading
+local Git state. Its cache holds at most six repository models and their
+navigation states. A worktree switch retains the draft and selection for
+each worktree, shares sidebar expansion, and moves file watching to the
+active model. Closing the window stops its watchers.
 
-`RepositorySheetHost` is the single mapping from navigation sheet state to
-sheet content. `RepositoryToolbar` contains frequent actions. `SpoonCommands`
-routes menu commands to the focused repository model and navigation state, so
-menu enabled state follows the active window. The standard View menu contains
-section navigation; repository mutations live in the Repository menu.
+Each `RepositoryContext` joins a model to a `RepositoryNavigationState`
+and refers weakly to its window controller. The native split view has
+three columns.
 
-The sequencer banner is window-wide and remains visible while rebase,
-cherry-pick, revert, or merge is paused. Its actions are duplicated in the
-Repository menu for keyboard and VoiceOver access.
+1. `SidebarController` shows the workspace, branches, stashes, remotes,
+   submodules and tags in an `NSOutlineView`.
+2. The content column owns operation banners and the selected list or
+   workspace. Remotes and stashes use the full remaining width.
+3. The detail column shows selected changes, a commit or a pull request.
+
+`RepositorySheets.swift` routes presentation requests to document-modal
+AppKit panels. `RepositoryToolbar` owns common actions. `SpoonCommands`
+resolves and validates menu actions against the key window at invocation
+time. Read the [AppKit layout notes](appkit-layout.md) for observation,
+selection and scrolling behavior.
 
 ## Dependency direction
 

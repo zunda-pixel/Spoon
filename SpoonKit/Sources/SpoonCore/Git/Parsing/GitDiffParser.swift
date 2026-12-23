@@ -8,7 +8,6 @@ public enum GitDiffParser {
   }
 
   public static func parse(_ data: Data) throws -> [FileDiff] {
-    let text = String(decoding: data, as: UTF8.self)
     var files: [FileDiff] = []
     var current: FileDiff?
     var currentHunk: Hunk?
@@ -36,12 +35,16 @@ public enum GitDiffParser {
       current = nil
     }
 
-    var lines = text.split(separator: "\n", omittingEmptySubsequences: false)[...]
-    if text.hasSuffix("\n") {
+    // A CRLF sequence is one Swift Character. Split on the LF byte so
+    // the CR stays in the line and git apply receives the original bytes.
+    let lf = UInt8(ascii: "\n")
+    var lines = data.split(separator: lf, omittingEmptySubsequences: false)[...]
+    if data.last == lf {
       lines = lines.dropLast()  // drop the empty piece after the final newline
     }
 
-    for line in lines {
+    for bytes in lines {
+      let line = String(decoding: bytes, as: UTF8.self)[...]
       if currentHunk != nil, oldRemaining > 0 || newRemaining > 0 {
         switch line.first {
         case " ":
@@ -93,7 +96,8 @@ public enum GitDiffParser {
 
       if line.hasPrefix("diff --git ") {
         closeFile()
-        current = FileDiff(path: "", hunks: [])
+        let names = line.dropFirst("diff --git ".count)
+        current = FileDiff(path: GitDiffPath.fromHeader(names) ?? "", hunks: [])
         continue
       }
       guard current != nil else { continue }  // preamble (e.g. diff-tree oid line)
@@ -109,24 +113,24 @@ public enum GitDiffParser {
         newLine = header.newStart
       } else if let value = value(of: line, after: "--- ") {
         if value != "/dev/null", current?.path.isEmpty == true {
-          current?.path = stripPrefix(value, "a/")
+          current?.path = GitDiffPath.file(value, prefix: "a/")
         }
       } else if let value = value(of: line, after: "+++ ") {
         if value == "/dev/null" {
           current?.kind = .deleted
-        } else {
-          current?.path = stripPrefix(value, "b/")
+        } else if current?.path.isEmpty == true {
+          current?.path = GitDiffPath.file(value, prefix: "b/")
         }
       } else if let value = value(of: line, after: "rename from ") {
         current?.kind = .renamed
-        current?.oldPath = value
+        current?.oldPath = GitDiffPath.decode(value)
       } else if let value = value(of: line, after: "rename to ") {
-        current?.path = value
+        current?.path = GitDiffPath.decode(value)
       } else if let value = value(of: line, after: "copy from ") {
         current?.kind = .copied
-        current?.oldPath = value
+        current?.oldPath = GitDiffPath.decode(value)
       } else if let value = value(of: line, after: "copy to ") {
-        current?.path = value
+        current?.path = GitDiffPath.decode(value)
       } else if let value = value(of: line, after: "new file mode ") {
         current?.kind = .added
         current?.newMode = value
@@ -178,9 +182,5 @@ public enum GitDiffParser {
   private static func value(of line: Substring, after prefix: String) -> String? {
     guard line.hasPrefix(prefix) else { return nil }
     return String(line.dropFirst(prefix.count))
-  }
-
-  private static func stripPrefix(_ value: String, _ prefix: String) -> String {
-    value.hasPrefix(prefix) ? String(value.dropFirst(prefix.count)) : value
   }
 }

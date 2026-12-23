@@ -41,7 +41,7 @@ public struct HistoryReferenceLabel: Sendable, Hashable, Identifiable {
   public var syncedUpstream: String?
 }
 
-/// Builds deterministic commit-to-reference mappings independently of SwiftUI.
+/// Builds deterministic commit-to-reference mappings independently of the presentation layer.
 public enum HistoryReferenceLabelBuilder {
   public static func build(
     branches: [Branch],

@@ -39,7 +39,8 @@ extension SystemGitClient {
       arguments.append(path)
     }
     // A code search diffs every commit, so allow it much longer.
-    let result = try await run(arguments, timeout: .seconds(query.search == nil ? 30 : 180))
+    let result = try await runWithLiteralPaths(
+      arguments, timeout: .seconds(query.search == nil ? 30 : 180))
     var commits = try GitLogParser.parse(result.standardOutput)
     let hasMore = commits.count > query.maxCount
     if hasMore {

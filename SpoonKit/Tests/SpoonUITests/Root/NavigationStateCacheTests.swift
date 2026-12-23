@@ -5,6 +5,22 @@ import Testing
 @MainActor
 @Suite("Navigation state cache")
 struct NavigationStateCacheTests {
+  @Test func linkedWorktreeDoubleClickRestoresThePrecedingLocation() {
+    let state = RepositoryNavigationState()
+    state.select(.branch("feature"))
+    state.sidebarSelections = [.branch("feature"), .branch("other")]
+    state.selectedCommitID = "bbbb"
+    state.selectedCommitIDs = ["aaaa", "bbbb"]
+    let origin = state.location
+    state.select(.branch("linked"))
+    state.selectedCommitID = "cccc"
+    state.location = origin
+    #expect(state.sidebarSelection == .branch("feature"))
+    #expect(state.sidebarSelections == [.branch("feature"), .branch("other")])
+    #expect(state.selectedCommitID == "bbbb")
+    #expect(state.selectedCommitIDs == ["aaaa", "bbbb"])
+  }
+
   @Test func eachRepositoryKeepsItsOwnStateUntilRemoved() {
     let cache = NavigationStateCache()
     let main = cache.state(for: "/repo")

@@ -4,13 +4,22 @@ public import Foundation
 public import MemberwiseInit
 
 extension RepositoryModel {
-  /// Stages paths; conflicted ones are marked resolved, so on git 2.56+
-  /// a file that still has conflict markers is refused instead of staged.
+  /// Check all selected conflicts before staging other files. Older Git
+  /// versions use plain add, which would silently stage conflict markers.
   public func stage(paths: [String]) async {
     let conflicted = Set(status?.conflictedEntries.map(\.path) ?? [])
     let resolved = paths.filter(conflicted.contains)
     let others = paths.filter { !conflicted.contains($0) }
     await perform {
+      for path in resolved {
+        do {
+          if let document = try await self.conflictDocument(path: path), !document.blocks.isEmpty {
+            throw ConflictEditError.unresolved(path: path)
+          }
+        } catch ConflictEditError.notText {
+          // Binary files can be resolved manually outside Spoon.
+        }
+      }
       if !others.isEmpty {
         try await $0.stage(paths: others)
       }
@@ -35,7 +44,8 @@ extension RepositoryModel {
   }
 
   public func unstage(paths: [String]) async {
-    await perform { try await $0.unstage(paths: paths) }
+    let selected = stagedPaths(includingRenameSourcesFor: paths)
+    await perform { try await $0.unstage(paths: selected) }
   }
 
   /// Puts `path` in the working tree back to how it was at `revision`.
@@ -132,7 +142,8 @@ extension RepositoryModel {
 
   public func remember(_ coAuthors: [CoAuthor]) {
     let ids = Set(coAuthors.map(\.id))
-    Defaults[.coAuthors] = Array((coAuthors + Defaults[.coAuthors].filter { !ids.contains($0.id) }).prefix(20))
+    Defaults[.coAuthors] = Array(
+      (coAuthors + Defaults[.coAuthors].filter { !ids.contains($0.id) }).prefix(20))
   }
 
   public func forget(_ coAuthor: CoAuthor) {
@@ -662,6 +673,8 @@ extension RepositoryModel {
 
   @discardableResult
   func perform(_ operation: (any GitClient) async throws -> Void) async -> Bool {
+    // Two AppKit actions can queue tasks before controls are disabled.
+    guard !isBusy else { return false }
     isBusy = true
     var succeeded = false
     do {

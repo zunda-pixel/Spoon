@@ -20,14 +20,14 @@ extension SystemGitClient {
 
   public func updateSubmodules(paths: [String]) async throws {
     // Clones and fetches can take a while.
-    try await runVoid(
+    try await runWithLiteralPaths(
       ["submodule", "update", "--init", "--recursive", "--"] + paths,
       timeout: .seconds(600)
     )
   }
 
   public func syncSubmodules(paths: [String]) async throws {
-    try await runVoid(["submodule", "sync", "--recursive", "--"] + paths)
+    try await runWithLiteralPaths(["submodule", "sync", "--recursive", "--"] + paths)
   }
 
   public func addSubmodule(url: String, path: String) async throws {
@@ -35,10 +35,11 @@ extension SystemGitClient {
   }
 
   public func deinitializeSubmodule(path: String, force: Bool) async throws {
-    try await runVoid(["submodule", "deinit"] + (force ? ["--force"] : []) + ["--", path])
+    try await runWithLiteralPaths(
+      ["submodule", "deinit"] + (force ? ["--force"] : []) + ["--", path])
   }
 
   public func removeSubmodule(path: String, force: Bool) async throws {
-    try await runVoid(["rm", "--quiet"] + (force ? ["--force"] : []) + ["--", path])
+    try await runWithLiteralPaths(["rm", "--quiet"] + (force ? ["--force"] : []) + ["--", path])
   }
 }

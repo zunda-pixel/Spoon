@@ -1,6 +1,5 @@
 import AppKit
 import SpoonCore
-import SwiftUI
 
 /// Font and row height shared by the diff gutter and the selectable code
 /// text, so each line's number, marker, and background line up with it.
@@ -11,29 +10,6 @@ enum DiffTextMetrics {
     weight: .regular
   )
   static let rowHeight: CGFloat = ceil(NSLayoutManager().defaultLineHeight(for: font))
-}
-
-/// A hunk's code as one read-only text view, so a range can be selected
-/// across lines, character by character, and copied with ⌘C. Line numbers
-/// and +/− markers live outside it, so they are never copied.
-struct DiffCodeText: NSViewRepresentable {
-  let lines: [DiffLine]
-  /// Changed character ranges per line offset, highlighted like before.
-  let changedRanges: [Int: [Range<Int>]]
-
-  func makeNSView(context: Context) -> DiffCodeTextView {
-    DiffCodeTextView()
-  }
-
-  func updateNSView(_ view: DiffCodeTextView, context: Context) {
-    view.show(DiffCodeTextView.Content(lines: lines, changedRanges: changedRanges))
-  }
-
-  func sizeThatFits(
-    _ proposal: ProposedViewSize, nsView: DiffCodeTextView, context: Context
-  ) -> CGSize? {
-    nsView.contentSize
-  }
 }
 
 final class DiffCodeTextView: NSTextView {
@@ -77,9 +53,11 @@ final class DiffCodeTextView: NSTextView {
   /// example when a line is selected in the gutter) keeps the selection.
   func show(_ newContent: Content) {
     guard newContent != content else { return }
+    let selection =
+      content?.lines == newContent.lines ? selectedRange() : NSRange(location: 0, length: 0)
     content = newContent
     storage.setAttributedString(Self.attributedString(for: newContent))
-    setSelectedRange(NSRange(location: 0, length: 0))
+    setSelectedRange(selection)
     invalidateIntrinsicContentSize()
   }
 

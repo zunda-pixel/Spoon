@@ -153,6 +153,7 @@ struct GitDiffParserTests {
       """
     )
     let diff = try #require(diffs.first)
+    #expect(diff.path == "image.png")
     #expect(diff.isBinary)
     #expect(diff.hunks.isEmpty)
   }
@@ -171,9 +172,44 @@ struct GitDiffParserTests {
     #expect(diff.oldMode == "100644")
     #expect(diff.newMode == "100755")
     #expect(diff.hunks.isEmpty)
-    // The `diff --git` line is the only path source for metadata-only
-    // changes; `--- / +++` never appear. Path stays resolvable via header
-    // fallback in a later milestone — for now it may be empty.
+    #expect(diff.path == "script.sh")
+  }
+
+  @Test func metadataOnlyFilesKeepDistinctPaths() throws {
+    let files = try parse(
+      #"""
+      diff --git a/blue b/画像 image.png b/blue b/画像 image.png
+      new file mode 100644
+      Binary files /dev/null and b/blue b/画像 image.png differ
+      diff --git "a/with\ttabs.png" "b/with\ttabs.png"
+      deleted file mode 100644
+      Binary files "a/with\ttabs.png" and /dev/null differ
+      diff --git a/empty file b/empty file
+      new file mode 100644
+      diff --git "a/quote\".png" "b/line\nbreak.png"
+      similarity index 100%
+      rename from "quote\".png"
+      rename to "line\nbreak.png"
+      """#)
+    #expect(
+      files.map(\.id) == ["blue b/画像 image.png", "with\ttabs.png", "empty file", "line\nbreak.png"])
+    #expect(files.map(\.kind) == [.added, .deleted, .added, .renamed])
+    #expect(files.last?.oldPath == "quote\".png")
+  }
+
+  @Test func quotedPathsAndPrefixes() throws {
+    let files = try parse(
+      #"""
+      diff --git "a/\346\227\245.txt" "b/\346\227\245.txt"
+      new file mode 100644
+      diff --git i/working tree.txt w/working tree.txt
+      old mode 100755
+      new mode 100644
+      diff --git a/regular a/regular
+      old mode 100644
+      new mode 100755
+      """#)
+    #expect(files.map(\.path) == ["日.txt", "working tree.txt", "a/regular"])
   }
 
   @Test func countlessHunkHeaderDefaultsToOne() throws {
