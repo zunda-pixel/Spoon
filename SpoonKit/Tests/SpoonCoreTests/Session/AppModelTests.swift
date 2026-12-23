@@ -62,4 +62,24 @@ struct AppModelTests {
       ]
     )
   }
+
+  @Test func recentsDropFoldersThatNoLongerExist() throws {
+    let root = FileManager.default.temporaryDirectory
+      .appending(path: "spoon-recents-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let kept = root.appending(path: "kept", directoryHint: .isDirectory)
+    let deleted = root.appending(path: "deleted", directoryHint: .isDirectory)
+    let file = root.appending(path: "file")
+    try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+    try "".write(to: file, atomically: true, encoding: .utf8)
+
+    #expect(
+      AppModel.existingRecents([
+        Repository(rootURL: deleted),
+        Repository(rootURL: kept),
+        Repository(rootURL: file),
+      ]) == [Repository(rootURL: kept)]
+    )
+  }
 }

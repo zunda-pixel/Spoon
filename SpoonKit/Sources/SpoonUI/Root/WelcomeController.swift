@@ -13,6 +13,11 @@ final class WelcomeController: NSViewController {
 
   required init?(coder: NSCoder) { fatalError() }
 
+  override func viewWillAppear() {
+    super.viewWillAppear()
+    owner?.model.pruneMissingRecents()
+  }
+
   override func loadView() {
     let logo = NSImageView(image: NSApp.applicationIconImage)
     logo.imageScaling = .scaleProportionallyUpOrDown
