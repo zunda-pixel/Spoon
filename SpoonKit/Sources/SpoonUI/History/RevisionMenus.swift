@@ -26,6 +26,17 @@ extension RepositoryContext {
     // the branch labels around it.
     if reference.kind == .tag {
       button.isBordered = false
+      // Without a bezel the title is small and dimmed; keep it as legible
+      // as the commit subject beside it.
+      let focused = reference.referenceIdentity != nil && reference.referenceIdentity == focus
+      let color: NSColor = focused ? .controlAccentColor : .labelColor
+      button.contentTintColor = color
+      button.attributedTitle = NSAttributedString(
+        string: reference.name,
+        attributes: [
+          .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium),
+          .foregroundColor: color,
+        ])
       return TagBadge(button).help(reference.descriptionText)
     }
     return button
@@ -227,10 +238,11 @@ extension RepositoryContext {
   }
 }
 
-private final class TagBadge: NSView {
+/// The rounded background of a tag label. Drawn rather than layer-backed,
+/// so it shows wherever the label's row is drawn.
+final class TagBadge: NSView {
   init(_ content: NSView) {
     super.init(frame: .zero)
-    wantsLayer = true
     content.translatesAutoresizingMaskIntoConstraints = false
     addSubview(content)
     NSLayoutConstraint.activate([
@@ -243,13 +255,12 @@ private final class TagBadge: NSView {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  override var wantsUpdateLayer: Bool { true }
-
-  // Resolved here so the colors follow light and dark appearance.
-  override func updateLayer() {
-    layer?.cornerRadius = 5
-    layer?.borderWidth = 1
-    layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
-    layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.18).cgColor
+  override func draw(_ dirtyRect: NSRect) {
+    let shape = NSBezierPath(
+      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+    NSColor.labelColor.withAlphaComponent(0.1).setFill()
+    shape.fill()
+    NSColor.labelColor.withAlphaComponent(0.22).setStroke()
+    shape.stroke()
   }
 }
