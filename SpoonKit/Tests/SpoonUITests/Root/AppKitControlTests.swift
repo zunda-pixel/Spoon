@@ -214,6 +214,17 @@ struct AppKitControlTests {
     #expect(editor.plan == plan)
     #expect(changes == 2)
   }
+
+  @Test func referenceBadgeDrawsAnOpaqueBackgroundBehindItsLabel() throws {
+    let badge = ReferenceBadge(NSTextField(labelWithString: "0.0.28"), fill: .systemYellow)
+    badge.frame = NSRect(origin: .zero, size: badge.fittingSize)
+    badge.layoutSubtreeIfNeeded()
+    let bitmap = try #require(badge.bitmapImageRepForCachingDisplay(in: badge.bounds))
+    badge.cacheDisplay(in: badge.bounds, to: bitmap)
+    // Just inside the leading edge, clear of the text and the rounded corners.
+    let color = try #require(bitmap.colorAt(x: 2, y: bitmap.pixelsHigh / 2))
+    #expect(color.alphaComponent == 1)
+  }
 }
 
 /// Inactive ordinary windows can ignore the first click. Deliver actual

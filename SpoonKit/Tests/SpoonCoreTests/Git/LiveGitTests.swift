@@ -695,6 +695,49 @@ struct LiveGitTests {
     #expect(changed.sorted() == ["4", "FOUR"])
   }
 
+  @Test func linesOfAnUntrackedFileStageUnstageAndDiscard() async throws {
+    let root = try await makeTemporaryRepo()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try await LiveRepoFixture.commitFile(
+      "base.txt", content: "base\n", message: "base", in: root, runner: runner)
+    let file = root.appending(path: "new.sh")
+    try Data("one\ntwo\nthree\nfour\n".utf8).write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+
+    let client = SystemGitClient(repositoryRoot: root, git: git, runner: runner)
+    func index() async throws -> String {
+      String(decoding: try await client.fileContents(path: "new.sh", at: .index), as: UTF8.self)
+    }
+
+    // Staging two lines creates the index entry with only those lines.
+    let untracked = try await client.untrackedFileDiff(path: "new.sh")
+    let stage = try #require(
+      DiffPatchBuilder.stagePatch(
+        for: untracked, hunkID: untracked.hunks[0].id, selectedOffsets: [1, 2]))
+    try await client.applyPatch(stage, reverse: false, toIndex: true)
+    #expect(try await index() == "two\nthree\n")
+    #expect(try String(contentsOf: file, encoding: .utf8) == "one\ntwo\nthree\nfour\n")
+    let staged = try #require(
+      try await client.diffWorkingTree(path: "new.sh", staged: true).first)
+    #expect(staged.kind == .added)
+    #expect(staged.newMode == "100755")
+
+    // Unstaging one of them keeps the other in the index.
+    let unstage = try #require(
+      DiffPatchBuilder.discardPatch(for: staged, hunkID: staged.hunks[0].id, selectedOffsets: [0]))
+    try await client.applyPatch(unstage, reverse: true, toIndex: true)
+    #expect(try await index() == "three\n")
+
+    // Discarding lines of an untracked file removes them from the working tree.
+    let other = root.appending(path: "other.txt")
+    try Data("a\nb\nc\n".utf8).write(to: other)
+    let diff = try await client.untrackedFileDiff(path: "other.txt")
+    let discard = try #require(
+      DiffPatchBuilder.discardPatch(for: diff, hunkID: diff.hunks[0].id, selectedOffsets: [0, 2]))
+    try await client.applyPatch(discard, reverse: true, toIndex: false)
+    #expect(try String(contentsOf: other, encoding: .utf8) == "b\n")
+  }
+
   @Test func renameDetectionRoundTrip() async throws {
     let root = try await makeTemporaryRepo()
     defer { try? FileManager.default.removeItem(at: root) }

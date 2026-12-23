@@ -15,6 +15,12 @@ public enum HistoryReferenceFilterID: Sendable, Hashable, Codable {
     }
   }
 
+  /// The ID that hides a whole remote from the history. It names no single
+  /// reference, so it stands for every branch the remote has at the time.
+  public static func remoteID(_ remote: String) -> String {
+    "remotes:" + remote
+  }
+
   public var gitReference: String {
     switch self {
     case .localBranch(let name):

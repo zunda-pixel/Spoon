@@ -9,20 +9,28 @@ extension RepositoryContext {
       self?.focus(reference)
     }
     button.controlSize = .mini
-    button.bezelStyle = .roundRect
+    button.isBordered = false
     button.lineBreakMode = .byTruncatingMiddle
     button.widthAnchor.constraint(lessThanOrEqualToConstant: 146).isActive = true
-    if reference.isCurrent { button.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize) }
-    if let identity = reference.referenceIdentity, identity == focus {
-      button.contentTintColor = .controlAccentColor
-    }
+    // Without a bezel the title is small and dimmed; keep it as legible as
+    // the commit subject beside it.
+    button.contentTintColor = .white
+    button.attributedTitle = NSAttributedString(
+      string: reference.name,
+      attributes: [
+        .font: NSFont.systemFont(
+          ofSize: NSFont.smallSystemFontSize, weight: reference.isCurrent ? .bold : .medium),
+        .foregroundColor: NSColor.white,
+      ])
     button.setAccessibilityLabel(reference.descriptionText)
-    button.toolTip = reference.descriptionText
+    var parts: [NSView] = [button]
     if reference.syncedUpstream != nil {
-      return row([button, icon("network", style: .caption2)], spacing: 2).help(
-        reference.descriptionText)
+      parts.append(icon("network", color: .white, style: .caption2))
     }
-    return button
+    let focused = reference.referenceIdentity != nil && reference.referenceIdentity == focus
+    return ReferenceBadge(
+      row(parts, spacing: 2), fill: focused ? .controlAccentColor : reference.badgeColor
+    ).help(reference.descriptionText)
   }
 
   private func focus(_ reference: HistoryReferenceLabel) {
@@ -217,6 +225,51 @@ extension RepositoryContext {
           window?.message("Could Not Copy Patch", error.localizedDescription)
         }
       }
+    }
+  }
+}
+
+/// The rounded, opaque background of a reference label. Drawn rather than layer-backed,
+/// so it shows wherever the label's row is drawn.
+final class ReferenceBadge: NSView {
+  private let fill: NSColor
+
+  init(_ content: NSView, fill: NSColor) {
+    self.fill = fill
+    super.init(frame: .zero)
+    content.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+      content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+      content.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+      content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+    ])
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let shape = NSBezierPath(
+      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+    fill.setFill()
+    shape.fill()
+    NSColor.white.withAlphaComponent(0.9).setStroke()
+    shape.stroke()
+  }
+}
+
+extension HistoryReferenceLabel {
+  /// One color per kind of reference. Each is opaque, so the badge reads the
+  /// same on a selected row, and dark enough for its white title.
+  var badgeColor: NSColor {
+    switch kind {
+    case .localBranch where isCheckedOutInWorktree, .worktree:
+      NSColor(srgbRed: 0.47, green: 0.31, blue: 0.75, alpha: 1)
+    case .localBranch: NSColor(srgbRed: 0.11, green: 0.42, blue: 0.80, alpha: 1)
+    case .remoteBranch: NSColor(srgbRed: 0.09, green: 0.49, blue: 0.49, alpha: 1)
+    case .tag: NSColor(srgbRed: 0.61, green: 0.45, blue: 0, alpha: 1)
+    case .stash: NSColor(srgbRed: 0.40, green: 0.40, blue: 0.43, alpha: 1)
     }
   }
 }

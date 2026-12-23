@@ -56,9 +56,18 @@ enum GitDiffPath {
 
   /// Quote both sides of a generated patch so that a tab or newline in a
   /// selected filename cannot be interpreted as part of the patch itself.
-  static func patchHeader(for file: FileDiff) -> String {
-    let old = encode("a/" + (file.oldPath ?? file.path))
+  ///
+  /// An added file's patch creates it unless `creatingFile` is false, for a
+  /// patch that edits the file where it already exists.
+  static func patchHeader(for file: FileDiff, creatingFile: Bool = true) -> String {
     let new = encode("b/" + file.path)
+    if file.kind == .added {
+      let old = encode("a/" + file.path)
+      guard creatingFile else { return "diff --git \(old) \(new)\n--- \(old)\n+++ \(new)\n" }
+      let mode = file.newMode ?? "100644"
+      return "diff --git \(old) \(new)\nnew file mode \(mode)\n--- /dev/null\n+++ \(new)\n"
+    }
+    let old = encode("a/" + (file.oldPath ?? file.path))
     return "diff --git \(old) \(new)\n--- \(old)\n+++ \(new)\n"
   }
 

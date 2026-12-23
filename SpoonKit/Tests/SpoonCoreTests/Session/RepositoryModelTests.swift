@@ -94,6 +94,57 @@ struct RepositoryModelTests {
     #expect(model.hiddenHistoryReferenceIDs.isEmpty)
   }
 
+  @Test func hidingARemoteHidesAllItsBranchesFromHistory() async {
+    let client = FakeRepositoryGitClient()
+    let head = makeOID("a1a1a1a1")
+    let remoteOnly = makeOID("b2b2b2b2")
+    await client.configure(
+      status: makeStatus(oid: head, branch: "main"),
+      branches: [makeBranch("main", oid: head, isCurrent: true)],
+      remotes: [
+        Remote(name: "origin", fetchURL: "https://example.com/r.git"),
+        Remote(name: "fork", fetchURL: "https://example.com/fork.git"),
+      ],
+      remoteBranchesByRemote: [
+        "origin": [
+          makeBranch("origin/main", oid: head, isCurrent: false),
+          makeBranch("origin/topic", oid: remoteOnly, isCurrent: false),
+        ],
+        "fork": [makeBranch("fork/main", oid: head, isCurrent: false)],
+      ],
+      logPages: [0: LogPage(commits: [], hasMore: false)]
+    )
+    let repository = Repository(
+      rootURL: URL(filePath: "/tmp/history-hidden-remote-" + UUID().uuidString))
+    let model = RepositoryModel(repository: repository, gitClient: client)
+    await model.refresh()
+
+    let originID = HistoryReferenceFilterID.remoteID("origin")
+    let topicID = HistoryReferenceFilterID.remoteBranch(remote: "origin", name: "origin/topic").id
+    await model.toggleHistoryHidden(originID)
+
+    #expect(model.isHistoryReferenceHidden(originID))
+    #expect(
+      await client.logQueries.last?.excludedReferences
+        == ["refs/remotes/origin/main", "refs/remotes/origin/topic"])
+    #expect(model.visibleHistoryReferenceIDs == ["local:main", "remote:fork:fork/main"])
+
+    // The hidden remote is stored with the hidden branches, per repository.
+    let reopened = RepositoryModel(repository: repository, gitClient: client)
+    #expect(reopened.isHistoryReferenceHidden(originID))
+
+    // Focusing on one of its branches still shows that branch.
+    await model.toggleHistoryFocus(topicID)
+    #expect(await client.logQueries.last?.references == ["refs/remotes/origin/topic"])
+    #expect(await client.logQueries.last?.excludedReferences == ["refs/remotes/origin/main"])
+    await model.toggleHistoryFocus(topicID)
+
+    await model.toggleHistoryHidden(originID)
+    #expect(!model.isHistoryReferenceHidden(originID))
+    #expect(await client.logQueries.last?.excludedReferences == [])
+    #expect(model.visibleHistoryReferenceIDs == nil)
+  }
+
   @Test func gitStateRefreshAppliesAtomicallyWithoutPullRequestSync() async {
     let client = FakeRepositoryGitClient()
     let originalOID = makeOID("12121212")

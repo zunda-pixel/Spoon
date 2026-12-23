@@ -288,8 +288,18 @@ extension RepositoryModel {
     focusedHistoryReferenceIDs.intersection(allHistoryReferenceIDs)
   }
 
+  /// A hidden remote hides each of its branches, except the ones the history
+  /// is focused on.
   private var effectiveHiddenHistoryReferenceIDs: Set<String> {
-    hiddenHistoryReferenceIDs.intersection(allHistoryReferenceIDs)
+    var ids = hiddenHistoryReferenceIDs.intersection(allHistoryReferenceIDs)
+    for (remote, branches) in remoteBranchesByRemote
+    where hiddenHistoryReferenceIDs.contains(HistoryReferenceFilterID.remoteID(remote)) {
+      ids.formUnion(branches.map {
+        HistoryReferenceFilterID.remoteBranch(remote: remote, name: $0.name).id
+      })
+      ids.subtract(focusedHistoryReferenceIDs)
+    }
+    return ids
   }
 
   private func persistHistoryReferenceFilters() {

@@ -65,6 +65,12 @@ extension RepositoryContext {
     case .tag(let tag): tagMenu(menu, tag: tag)
     case .stash(let stash): stashMenu(menu, stash: stash)
     case .remote(let remote):
+      let id = HistoryReferenceFilterID.remoteID(remote.name)
+      menu.command(
+        model.isHistoryReferenceHidden(id) ? "Show in History" : "Hide from History",
+        symbol: "eye.slash"
+      ) { [model] in Task { await model.toggleHistoryHidden(id) } }
+      menu.separate()
       menu.command("Edit URLs…", enabled: !busy) { [self] in editRemote(remote) }
       menu.command("Add Remote…", enabled: !busy) { [navigation] in navigation.present(.addRemote) }
       menu.separate()
