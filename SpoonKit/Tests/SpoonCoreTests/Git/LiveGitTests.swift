@@ -211,7 +211,10 @@ struct LiveGitTests {
     try await commit("four")
 
     let two = try await client.describe(try await oid("HEAD~2"))
-    #expect(two == CommitDescription(nearestTag: "release-1", commitsSinceTag: 1, firstContainingTag: "release-2"))
+    #expect(
+      two
+        == CommitDescription(
+          nearestTag: "release-1", commitsSinceTag: 1, firstContainingTag: "release-2"))
     let tagged = try await client.describe(try await oid("release-2"))
     #expect(tagged.nearestTag == "release-2")
     #expect(tagged.commitsSinceTag == 0)
@@ -370,6 +373,171 @@ struct LiveGitTests {
     try await client.applyPatch(patch, reverse: true, toIndex: true)
     let afterUnstage = try await client.diffWorkingTree(path: "file.txt", staged: true)
     #expect(afterUnstage.isEmpty)
+  }
+
+  @Test func selectedFilesAreLiteralEvenWhenNamesArePathspecs() async throws {
+    let root = try await makeTemporaryRepo()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let client = SystemGitClient(repositoryRoot: root, git: git, runner: runner)
+    let selected = "*.txt"
+    let other = "keep.txt"
+    func write(_ path: String, _ content: String) throws {
+      try Data(content.utf8).write(to: root.appending(component: path))
+    }
+    func read(_ path: String) throws -> String {
+      try String(contentsOf: root.appending(component: path), encoding: .utf8)
+    }
+
+    try write(selected, "base\n")
+    try write(other, "keep\n")
+    try await client.stage(paths: [selected])
+    #expect(try await client.status().stagedEntries.map(\.path) == [selected])
+    try await client.commit(message: "Selected", amend: false)
+    try await client.stage(paths: [other])
+    try await client.commit(message: "Other", amend: false)
+    let history = try await client.log(LogQuery(path: selected))
+    #expect(history.commits.map(\.subject) == ["Selected"])
+
+    try write(selected, "edit\n")
+    try write(other, "keep edit\n")
+    let diff = try await client.diffWorkingTree(path: selected, staged: false)
+    #expect(diff.map(\.path) == [selected])
+    try await client.stage(paths: [selected, other])
+    try await client.unstage(paths: [selected])
+    #expect(try await client.status().stagedEntries.map(\.path) == [other])
+    try await client.unstage(paths: [other])
+    try await client.discardWorkingTree(paths: [selected])
+    #expect(try read(selected) == "base\n")
+    #expect(try read(other) == "keep edit\n")
+
+    try write(selected, "edit again\n")
+    try await client.saveStash(StashSaveOptions(paths: [selected]))
+    #expect(try read(selected) == "base\n")
+    #expect(try read(other) == "keep edit\n")
+
+    try write("*.tmp", "untracked\n")
+    try write("keep.tmp", "other untracked\n")
+    try await client.saveStash(StashSaveOptions(includeUntracked: true, paths: ["*.tmp"]))
+    #expect(try await client.status().untrackedEntries.map(\.path) == ["keep.tmp"])
+    #expect(try read("keep.tmp") == "other untracked\n")
+
+    // The code search field, unlike a selection, accepts glob patterns.
+    let search = try await client.searchCode(
+      CodeSearchQuery(pattern: "keep", paths: ["*.txt"]), limit: 10)
+    #expect(search.matches.map(\.path) == [other])
+
+    try await client.saveStash(StashSaveOptions(includeUntracked: true))
+    #expect(try await client.status().isClean)
+  }
+
+  @Test func deletingFilesWithWildcardNamesLeavesUnselectedPathsAlone() async throws {
+    let root = try await makeTemporaryRepo()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let client = SystemGitClient(repositoryRoot: root, git: git, runner: runner)
+    try Data("*.log\n".utf8).write(to: root.appending(component: ".gitignore"))
+    for path in ["*.txt", "keep.txt", "*.log", "keep.log"] {
+      try Data(path.utf8).write(to: root.appending(component: path))
+    }
+    try await client.deleteUntracked(paths: ["*.txt"])
+    try await client.deleteIgnored(paths: ["*.log"])
+    for suffix in ["txt", "log"] {
+      #expect(
+        !FileManager.default.fileExists(atPath: root.appending(component: "*.\(suffix)").path))
+      let other = root.appending(component: "keep.\(suffix)")
+      #expect(try String(contentsOf: other, encoding: .utf8) == "keep.\(suffix)")
+    }
+  }
+
+  @Test func untrackedPreviewsMatchTheBlobsGitWouldStage() async throws {
+    let root = try await makeTemporaryRepo()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let client = SystemGitClient(repositoryRoot: root, git: git, runner: runner)
+    try await runGit(["config", "core.autocrlf", "false"], in: root)
+    let notes = "notes.txt"
+    try Data("one\r\ntwo\r\n".utf8).write(to: root.appending(component: notes))
+    let empty = "empty"
+    try Data().write(to: root.appending(component: empty))
+    let link = "link"
+    try FileManager.default.createSymbolicLink(
+      atPath: root.appending(component: link).path, withDestinationPath: notes)
+
+    let blank = try await client.untrackedFileDiff(path: empty)
+    #expect(blank.hunks.isEmpty)
+    let text = try await client.untrackedFileDiff(path: notes)
+    #expect(text.hunks.first?.lines.map(\.text) == ["one\r", "two\r"])
+    let symlink = try await client.untrackedFileDiff(path: link)
+    #expect(symlink.hunks.first?.lines.first?.text == notes)
+    #expect(try await client.fileContents(path: link, at: .workingTree) == Data(notes.utf8))
+    try await client.stage(paths: [notes, empty, link])
+    for preview in [blank, text, symlink] {
+      let staged = try #require(
+        try await client.diffWorkingTree(path: preview.path, staged: true).first)
+      #expect(staged.hunks.flatMap(\.lines) == preview.hunks.flatMap(\.lines))
+    }
+    try FileManager.default.removeItem(at: root.appending(component: notes))
+    #expect(try await client.fileContents(path: link, at: .workingTree) == Data(notes.utf8))
+  }
+
+  @Test func selectedLinesRoundTripThroughQuotedPathsAndCRLF() async throws {
+    let root = try await makeTemporaryRepo()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let client = SystemGitClient(repositoryRoot: root, git: git, runner: runner)
+    try await runGit(["config", "core.autocrlf", "false"], in: root)
+    let names = ["spaces 画像.txt", "tab\tback\\slash.txt", "quote\"line\nbreak.txt"]
+    let base = Data("first\r\n".utf8)
+    let edit = Data("first\r\nsecond\r\nthird\r\n".utf8)
+    for path in names { try base.write(to: root.appending(component: path)) }
+    try await client.stage(paths: names)
+    try await client.commit(message: "CRLF", amend: false)
+    for path in names {
+      let file = root.appending(component: path)
+      try edit.write(to: file)
+      let diff = try #require(try await client.diffWorkingTree(path: path, staged: false).first)
+      #expect(diff.path == path)
+      let hunk = try #require(diff.hunks.first)
+      #expect(hunk.lines.map(\.text) == ["first\r", "second\r", "third\r"])
+      let patch = try #require(
+        DiffPatchBuilder.stagePatch(for: diff, hunkID: hunk.id, selectedOffsets: [1]))
+      try await client.applyPatch(patch, reverse: false, toIndex: true)
+      let staged = try await client.fileContents(path: path, at: .index)
+      #expect(staged == Data("first\r\nsecond\r\n".utf8))
+      #expect(try Data(contentsOf: file) == edit)
+      try await client.applyPatch(patch, reverse: true, toIndex: true)
+      #expect(try await client.fileContents(path: path, at: .index) == base)
+    }
+  }
+
+  @Test func stashActionsDoNotSilentlyFollowARenumberedEntry() async throws {
+    let root = try await makeTemporaryRepo()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let client = SystemGitClient(repositoryRoot: root, git: git, runner: runner)
+    try await LiveRepoFixture.commitFile(
+      "file.txt", content: "base\n", message: "base", in: root, runner: runner)
+    let file = root.appending(component: "file.txt")
+    func push(_ message: String) async throws {
+      try Data("\(message)\n".utf8).write(to: file)
+      try await client.saveStash(StashSaveOptions(message: message))
+    }
+    try await push("first")
+    let selected = try #require(try await client.stashes().first)
+    try await push("second")
+    let before = try await client.stashes()
+    try #require(before.count == 2)
+    #expect(before[1].target == selected.target)
+    let diff = try #require(try await client.stashDiffs(selected).first)
+    #expect(diff.hunks.first?.lines.last?.text == "first")
+
+    await #expect(throws: (any Error).self) { try await client.dropStash(selected) }
+    await #expect(throws: (any Error).self) { try await client.applyStash(selected, pop: true) }
+    await #expect(throws: (any Error).self) {
+      try await client.branchFromStash(selected, name: "outdated")
+    }
+    #expect(try await client.stashes() == before)
+    #expect(try String(contentsOf: file, encoding: .utf8) == "base\n")
+    try await client.applyStash(selected, pop: false)
+    #expect(try String(contentsOf: file, encoding: .utf8) == "first\n")
+    try await client.dropStash(before[1])
+    #expect(try await client.stashes().map(\.target) == [before[0].target])
   }
 
   @Test func stageCommitAndHistoryRoundTrip() async throws {

@@ -212,6 +212,24 @@ struct GitOutputHelperTests {
     #expect(diff.hunks.first?.lines.last?.kind == .noNewlineMarker)
   }
 
+  @Test func untrackedPreviewLimitsDoNotInventAMissingNewline() {
+    let path = "large.txt"
+    let limit = UntrackedDiffBuilder.maximumLines
+    let lines = Data(repeating: UInt8(ascii: "\n"), count: limit)
+    let complete = UntrackedDiffBuilder.make(path: path, data: lines)
+    #expect(complete.additionCount == limit)
+    #expect(!complete.isTruncated)
+    let partial = UntrackedDiffBuilder.make(path: path, data: lines + Data("more".utf8))
+    #expect(partial.isTruncated)
+    #expect(partial.lineCount == limit)
+    #expect(partial.hunks.first?.lines.last?.kind == .addition)
+    let long = Data(repeating: UInt8(ascii: "a"), count: UntrackedDiffBuilder.maximumBytes + 1)
+    let prefix = UntrackedDiffBuilder.make(path: path, data: long)
+    #expect(prefix.isTruncated)
+    #expect(prefix.lineCount == 1)
+    #expect(prefix.hunks.first?.lines.first?.text.utf8.count == UntrackedDiffBuilder.maximumBytes)
+  }
+
   @Test func untrackedDiffBuilderDetectsBinaryData() {
     let diff = UntrackedDiffBuilder.make(path: "image.bin", data: Data([1, 0, 2]))
 

@@ -9,8 +9,8 @@ public struct ConflictDocument: Sendable, Hashable {
 
   public var segments: [Segment]
 
-  public init(text: String) {
-    segments = Self.parse(Self.lines(of: text))
+  public init(text: String, markerSize: Int = 7) {
+    segments = Self.parse(Self.lines(of: text), markerSize: markerSize > 0 ? markerSize : 7)
   }
 
   /// Unresolved conflicts, in file order.
@@ -91,15 +91,15 @@ public struct ConflictDocument: Sendable, Hashable {
     case end(String)
   }
 
-  /// Git's default markers are exactly seven characters, optionally
-  /// followed by a space and a label.
-  private static func marker(in line: String) -> Marker? {
+  /// Match exactly the width Git uses for this path. Files containing
+  /// examples of conflicts can set conflict-marker-size in .gitattributes.
+  private static func marker(in line: String, size: Int) -> Marker? {
     let content = Substring(line).trimmingSuffix(while: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
     )
     guard let first = content.first, "<|=>".contains(first) else { return nil }
     let run = content.prefix { $0 == first }
-    guard run.count == 7 else { return nil }
-    let rest = content.dropFirst(7)
+    guard run.count == size else { return nil }
+    let rest = content.dropFirst(size)
     if first == "=" { return rest.isEmpty ? .separator : nil }
     guard rest.isEmpty || rest.first == " " else { return nil }
     let label = String(rest.dropFirst())
@@ -110,7 +110,7 @@ public struct ConflictDocument: Sendable, Hashable {
     }
   }
 
-  private static func parse(_ lines: [String]) -> [Segment] {
+  private static func parse(_ lines: [String], markerSize: Int) -> [Segment] {
     enum Part { case ours, base, theirs }
 
     var segments: [Segment] = []
@@ -129,7 +129,7 @@ public struct ConflictDocument: Sendable, Hashable {
     for line in lines {
       lineNumber += 1
       guard var current = block else {
-        if case .start(let label) = marker(in: line) {
+        if case .start(let label) = marker(in: line, size: markerSize) {
           block = ConflictBlock(
             index: segments.count { if case .conflict = $0 { true } else { false } },
             startLine: lineNumber, oursLabel: label, rawLines: [line])
@@ -140,7 +140,7 @@ public struct ConflictDocument: Sendable, Hashable {
         continue
       }
       current.rawLines.append(line)
-      switch (marker(in: line), part) {
+      switch (marker(in: line, size: markerSize), part) {
       case (.base(let label), .ours):
         current.baseLabel = label
         current.base = []

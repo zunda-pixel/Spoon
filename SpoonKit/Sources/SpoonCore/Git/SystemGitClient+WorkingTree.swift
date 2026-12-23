@@ -35,7 +35,7 @@ extension SystemGitClient {
   }
 
   public func diffWorkingTree(
-    path: String?, staged: Bool, options: DiffOptions
+    paths: [String], staged: Bool, options: DiffOptions
   ) async throws -> [FileDiff] {
     var arguments = ["diff"]
     if staged {
@@ -45,44 +45,59 @@ extension SystemGitClient {
     arguments.append("--find-renames")
     arguments.append(contentsOf: options.arguments)
     arguments.append("--")
-    if let path {
-      arguments.append(path)
-    }
-    let result = try await run(arguments)
+    arguments.append(contentsOf: paths)
+    let result = try await runWithLiteralPaths(arguments)
     return try GitDiffParser.parse(result.standardOutput)
   }
 
   public func untrackedFileDiff(path: String) async throws -> FileDiff {
-    let url = repositoryRoot.appending(path: path)
-    if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-      // Even with --untracked-files=all, git reports a nested repository as
-      // a single folder entry.
-      throw UntrackedDiffError.nestedRepository(path: path)
-    }
-    let data = try Data(contentsOf: url)
+    // An extra byte distinguishes a complete file from a preview.
+    let data = try workingTreeData(path: path, limit: UntrackedDiffBuilder.maximumBytes + 1)
     return UntrackedDiffBuilder.make(path: path, data: data)
   }
 
   public func fileContents(path: String, at version: FileVersion) async throws -> Data {
     guard let objectName = version.objectName(path: path) else {
-      return try Data(contentsOf: repositoryRoot.appending(path: path))
+      return try workingTreeData(path: path)
     }
     return try await run(["cat-file", "blob", objectName]).standardOutput
+  }
+
+  /// Git stores a symlink's destination path as its blob. Following the
+  /// link would display unrelated contents and fail for dangling links.
+  private func workingTreeData(path: String, limit: Int? = nil) throws -> Data {
+    let url = repositoryRoot.appending(path: path)
+    let manager = FileManager.default
+    let attributes = try manager.attributesOfItem(atPath: url.path)
+    switch attributes[.type] as? FileAttributeType {
+    case .typeSymbolicLink:
+      return try Data(manager.destinationOfSymbolicLink(atPath: url.path).utf8)
+    case .typeDirectory:
+      // Even with --untracked-files=all, Git lists a nested repository as one folder.
+      throw UntrackedDiffError.nestedRepository(path: path)
+    case .typeRegular:
+      guard let limit else { return try Data(contentsOf: url) }
+      let file = try FileHandle(forReadingFrom: url)
+      defer { try? file.close() }
+      return try file.read(upToCount: limit) ?? Data()
+    default:
+      throw UntrackedDiffError.unsupportedFile(path: path)
+    }
   }
 
   // MARK: - Mutations
 
   public func stage(paths: [String]) async throws {
     guard !paths.isEmpty else { return }
-    try await runVoid(["add", "--"] + paths)
+    try await runWithLiteralPaths(["add", "--"] + paths)
   }
 
   public func markResolved(paths: [String]) async throws {
     guard !paths.isEmpty else { return }
     if await capabilities().supportsAddResolved {
-      try await runVoid(["add", "--resolved", "--"] + paths)
+      try await runWithLiteralPaths(["add", "--resolved", "--"] + paths)
     } else {
-      try await runVoid(["add", "--"] + paths)
+      try await runWithLiteralPaths(["add", "--"] + paths)
     }
   }
 
@@ -92,15 +107,22 @@ extension SystemGitClient {
     sideHasFile: Bool
   ) async throws {
     if sideHasFile {
-      try await runVoid(["checkout", "--\(side.rawValue)", "--", path])
-      try await runVoid(["add", "--", path])
+      try await runWithLiteralPaths(["checkout", "--\(side.rawValue)", "--", path])
+      try await runWithLiteralPaths(["add", "--", path])
     } else {
-      try await runVoid(["rm", "--quiet", "--", path])
+      try await runWithLiteralPaths(["rm", "--quiet", "--", path])
     }
   }
 
+  public func conflictMarkerSize(path: String) async throws -> Int {
+    let result = try await run(["check-attr", "-z", "conflict-marker-size", "--", path])
+    let fields = result.standardOutputText.split(separator: "\0", omittingEmptySubsequences: false)
+    guard fields.count >= 3, let size = Int(fields[2]), size > 0 else { return 7 }
+    return size
+  }
+
   public func restoreConflictMarkers(path: String) async throws {
-    try await runVoid(["checkout", "--merge", "--", path])
+    try await runWithLiteralPaths(["checkout", "--merge", "--", path])
   }
 
   public func rerereRemaining() async throws -> Set<String>? {
@@ -114,7 +136,7 @@ extension SystemGitClient {
   }
 
   public func forgetRecordedResolution(path: String) async throws {
-    try await runVoid(["rerere", "forget", "--", path])
+    try await runWithLiteralPaths(["rerere", "forget", "--", path])
   }
 
   public func forgetAllRecordedResolutions() async throws {
@@ -125,18 +147,16 @@ extension SystemGitClient {
   }
 
   public func restoreFile(path: String, from revision: ObjectID) async throws {
-    try await runVoid(["restore", "--source=\(revision.rawValue)", "--worktree", "--", path])
+    try await runWithLiteralPaths([
+      "restore", "--source=\(revision.rawValue)", "--worktree", "--", path,
+    ])
   }
 
   public func unstage(paths: [String]) async throws {
     guard !paths.isEmpty else { return }
-    do {
-      try await runVoid(["restore", "--staged", "--"] + paths)
-    } catch {
-      // `restore --staged` needs HEAD; on an unborn branch drop the
-      // paths from the index instead.
-      try await runVoid(["rm", "-r", "--cached", "-q", "--"] + paths)
-    }
+    // The path form of reset also works before the first commit. Never
+    // turn an unrelated index error into a request to remove tracked files.
+    try await runWithLiteralPaths(["reset", "--quiet", "--"] + paths)
   }
 
   public func applyPatch(_ patch: String, reverse: Bool, toIndex: Bool) async throws {
@@ -153,12 +173,12 @@ extension SystemGitClient {
 
   public func discardWorkingTree(paths: [String]) async throws {
     guard !paths.isEmpty else { return }
-    try await runVoid(["restore", "--"] + paths)
+    try await runWithLiteralPaths(["restore", "--"] + paths)
   }
 
   public func deleteUntracked(paths: [String]) async throws {
     guard !paths.isEmpty else { return }
-    try await runVoid(["clean", "-f", "--"] + paths)
+    try await runWithLiteralPaths(["clean", "-f", "--"] + paths)
   }
 
   public func ignoredPaths() async throws -> [String] {
@@ -186,7 +206,8 @@ extension SystemGitClient {
 
   public func deleteIgnored(paths: [String]) async throws {
     // Build folders can be large; give the delete time.
-    try await runVoid(["clean", "-f", "-d", "-X", "--"] + paths, timeout: .seconds(300))
+    try await runWithLiteralPaths(
+      ["clean", "-f", "-d", "-X", "--"] + paths, timeout: .seconds(300))
   }
 
   public func skipWorktreePaths() async throws -> [String] {
@@ -208,7 +229,7 @@ extension SystemGitClient {
     guard skip else { return }
     // With sparse checkout on, git keeps the bit to its own rules and
     // silently leaves it off; say so rather than appear to have worked.
-    let result = try await run(["ls-files", "-v", "-z", "--"] + paths)
+    let result = try await runWithLiteralPaths(["ls-files", "-v", "-z", "--"] + paths)
     let unset = result.standardOutputText.split(separator: "\0").filter {
       !($0.hasPrefix("S ") || $0.hasPrefix("s "))
     }
@@ -216,7 +237,7 @@ extension SystemGitClient {
   }
 
   public func isTracked(path: String) async throws -> Bool {
-    let result = try await run(["ls-files", "-z", "--", path])
+    let result = try await runWithLiteralPaths(["ls-files", "-z", "--", path])
     return !result.standardOutput.isEmpty
   }
 
@@ -290,7 +311,8 @@ extension SystemGitClient {
     let url = path.hasPrefix("/") ? URL(filePath: path) : repositoryRoot.appending(path: path)
     let text = try await Task.detached { try String(contentsOf: url, encoding: .utf8) }.value
     // core.commentChar can be "auto"; git then picks a character per message.
-    let commentCharacter = try await configValue("core.commentChar", path: false)
+    let commentCharacter =
+      try await configValue("core.commentChar", path: false)
       .flatMap { $0.count == 1 ? $0.first : nil } ?? "#"
     return CommitTemplate.parse(text, path: path, commentCharacter: commentCharacter)
   }

@@ -8,13 +8,12 @@ public import Observation
 @Observable
 public final class AppModel {
   /// The app's single instance, for App Intents (which run outside the
-  /// SwiftUI environment but on the main actor).
+  /// app window lifecycle but on the main actor).
   public private(set) static weak var shared: AppModel?
 
   public private(set) var recentRepositories: [Repository]
 
-  /// Folder handed to the app from outside (`open -a Spoon <dir>`, Finder).
-  /// Consumed exactly once by whichever window reacts first.
+  /// Folder requested by an App Intent and consumed by the app delegate.
   public private(set) var externalOpenRequest: URL?
 
   public func submitExternalOpenRequest(_ url: URL) {
@@ -22,8 +21,9 @@ public final class AppModel {
   }
 
   public func takeExternalOpenRequest() -> URL? {
-    defer { externalOpenRequest = nil }
-    return externalOpenRequest
+    guard let request = externalOpenRequest else { return nil }
+    externalOpenRequest = nil
+    return request
   }
 
   public let toolLocator: ToolLocator

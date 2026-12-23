@@ -1091,7 +1091,7 @@ struct SystemGitClientTests {
     let runner = FakeCommandRunner()
     runner.stub(
       arguments: baseFlags + [
-        "stash", "show", "--include-untracked", "--patch", "--find-renames", "stash@{1}",
+        "stash", "show", "--include-untracked", "--patch", "--find-renames", "aaaa1111",
       ],
       stdout: """
         diff --git a/file.txt b/file.txt

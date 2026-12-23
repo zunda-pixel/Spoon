@@ -1717,7 +1717,7 @@ private actor FakeRepositoryGitClient: GitClient {
 
   func releaseStatus() {
     holdsStatus = false
-    heldStatusReads.forEach { $0.resume() }
+    for read in heldStatusReads { read.resume() }
     heldStatusReads = []
   }
 
@@ -1745,6 +1745,8 @@ private actor FakeRepositoryGitClient: GitClient {
     let dotGit = repositoryRoot.appending(path: ".git", directoryHint: .isDirectory)
     return GitRepositoryPaths(gitDirectory: dotGit, commonDirectory: dotGit)
   }
+
+  func conflictMarkerSize(path: String) async throws -> Int { 7 }
 
   func markResolved(paths: [String]) async throws {
     mutationCalls.append("resolved:\(paths.joined(separator: ","))")
@@ -1785,7 +1787,7 @@ private actor FakeRepositoryGitClient: GitClient {
     return pages[query.skip] ?? LogPage(commits: [], hasMore: false)
   }
 
-  func diffWorkingTree(path: String?, staged: Bool, options: DiffOptions) async throws
+  func diffWorkingTree(paths: [String], staged: Bool, options: DiffOptions) async throws
     -> [FileDiff]
   { [] }
   func untrackedFileDiff(path: String) async throws -> FileDiff { throw Failure.unimplemented }
@@ -1842,7 +1844,8 @@ private actor FakeRepositoryGitClient: GitClient {
   func archive(
     _ revision: String, format: ArchiveFormat, prefix: String, to destination: URL
   ) async throws {
-    mutationCalls.append("archive:\(revision):\(format.rawValue):\(prefix):\(destination.lastPathComponent)")
+    mutationCalls.append(
+      "archive:\(revision):\(format.rawValue):\(prefix):\(destination.lastPathComponent)")
   }
   private var stacked: [StackedBranch] = []
   func setStackedBranches(_ branches: [StackedBranch]) { stacked = branches }

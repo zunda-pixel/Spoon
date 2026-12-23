@@ -46,10 +46,24 @@ extension RepositoryModel {
     }
   }
 
+  /// A rename is one row in Changes but two paths in the index. Copies
+  /// leave their source untouched, so never add the source for those.
+  func stagedPaths(includingRenameSourcesFor paths: [String]) -> [String] {
+    guard let status, !paths.isEmpty else { return paths }
+    var included = Set(paths)
+    var result = paths
+    for entry in status.entries where entry.staged == .renamed && included.contains(entry.path) {
+      if let old = entry.originalPath, included.insert(old).inserted { result.append(old) }
+    }
+    return result
+  }
+
   public func diff(for selection: FileSelection) async throws -> [FileDiff] {
     switch selection.area {
     case .staged:
-      try await gitClient.diffWorkingTree(path: selection.path, staged: true, options: diffOptions)
+      try await gitClient.diffWorkingTree(
+        paths: stagedPaths(includingRenameSourcesFor: [selection.path]),
+        staged: true, options: diffOptions)
     case .unstaged, .conflicted:
       try await gitClient.diffWorkingTree(
         path: selection.path, staged: false, options: diffOptions)
