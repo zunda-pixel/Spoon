@@ -17,7 +17,13 @@ struct OpenRecentRepositoryIntentTests {
     #expect(AppModel.shared == nil)
     _ = try await OpenRecentRepositoryIntent().perform()
 
-    Defaults[.recentRepositoryPaths] = ["/tmp/spoon-intent-fixture"]
+    // Recents drop folders that no longer exist, so the fixture must be real.
+    let fixture = FileManager.default.temporaryDirectory
+      .appending(path: "spoon-intent-\(UUID().uuidString)", directoryHint: .isDirectory)
+      .appending(path: "spoon-intent-fixture", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+    Defaults[.recentRepositoryPaths] = [fixture.path(percentEncoded: false)]
     let appModel = AppModel()
     #expect(AppModel.shared === appModel)
 

@@ -125,6 +125,7 @@ extension SpoonAppDelegate: NSMenuDelegate {
   public func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
     if menu.title == "Open Recent" {
+      model.pruneMissingRecents()
       for repo in model.recentRepositories {
         menu.command(repo.name) { [weak self] in self?.open(repo.rootURL) }.toolTip = repo.id
       }

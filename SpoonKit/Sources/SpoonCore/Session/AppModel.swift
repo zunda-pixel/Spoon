@@ -43,7 +43,7 @@ public final class AppModel {
     let persistedRepositories = Defaults[.recentRepositoryPaths].map {
       Repository(rootURL: URL(filePath: $0, directoryHint: .isDirectory))
     }
-    self.recentRepositories = Self.compactRecents(persistedRepositories)
+    self.recentRepositories = Self.compactRecents(Self.existingRecents(persistedRepositories))
     persistRecents()
   }
 
@@ -134,6 +134,14 @@ public final class AppModel {
     persistRecents()
   }
 
+  /// Drops recents whose folder is gone, such as a deleted worktree.
+  public func pruneMissingRecents() {
+    let existing = Self.existingRecents(recentRepositories)
+    guard existing.count != recentRepositories.count else { return }
+    recentRepositories = existing
+    persistRecents()
+  }
+
   // MARK: - Helpers
 
   private func resolveGit() async throws -> URL {
@@ -153,6 +161,12 @@ public final class AppModel {
 
   private func persistRecents() {
     Defaults[.recentRepositoryPaths] = recentRepositories.map(\.id)
+  }
+
+  static func existingRecents(_ repositories: [Repository]) -> [Repository] {
+    repositories.filter {
+      (try? $0.rootURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+    }
   }
 
   static func compactRecents(_ repositories: [Repository]) -> [Repository] {
