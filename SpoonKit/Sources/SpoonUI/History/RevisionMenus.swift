@@ -22,6 +22,12 @@ extension RepositoryContext {
       return row([button, icon("network", style: .caption2)], spacing: 2).help(
         reference.descriptionText)
     }
+    // A tag marks a release, so it gets a filled badge that stands out from
+    // the branch labels around it.
+    if reference.kind == .tag {
+      button.isBordered = false
+      return TagBadge(button).help(reference.descriptionText)
+    }
     return button
   }
 
@@ -218,5 +224,30 @@ extension RepositoryContext {
         }
       }
     }
+  }
+}
+
+private final class TagBadge: NSView {
+  init(_ content: NSView) {
+    super.init(frame: .zero)
+    wantsLayer = true
+    content.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+      content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+      content.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+      content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+    ])
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override var wantsUpdateLayer: Bool { true }
+
+  // Resolved here so the fill follows light and dark appearance.
+  override func updateLayer() {
+    layer?.cornerRadius = 4
+    layer?.backgroundColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
   }
 }
