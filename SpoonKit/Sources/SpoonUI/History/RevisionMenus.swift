@@ -245,9 +245,11 @@ private final class TagBadge: NSView {
 
   override var wantsUpdateLayer: Bool { true }
 
-  // Resolved here so the fill follows light and dark appearance.
+  // Resolved here so the colors follow light and dark appearance.
   override func updateLayer() {
-    layer?.cornerRadius = 4
-    layer?.backgroundColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
+    layer?.cornerRadius = 5
+    layer?.borderWidth = 1
+    layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+    layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.18).cgColor
   }
 }
