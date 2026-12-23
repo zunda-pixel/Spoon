@@ -227,8 +227,12 @@ final class SidebarController: RepositoryController {
       let local = model.branches.first { $0.name == selection.localName }
       return branchRow(selection.branch, entry: entry, local: local)
     case .remote(let remote):
-      return listCell(remote.name, symbol: "network", color: .controlAccentColor).help(
-        remote.fetchURL)
+      let id = HistoryReferenceFilterID.remoteID(remote.name)
+      let hidden = model.isHistoryReferenceHidden(id)
+      let cell = ReferenceCell(
+        title: listCell(remote.name, symbol: "network", color: .controlAccentColor),
+        actions: row([hideButton(id, hidden: hidden)], spacing: 2), active: hidden)
+      return cell.help(remote.fetchURL)
     case .stash(let stash):
       return listCell(stash.message, symbol: "tray").help("\(stash.reference) · \(stash.message)")
     case .tag(let tag):
@@ -303,18 +307,23 @@ final class SidebarController: RepositoryController {
       focused ? "Stop focusing on this reference" : "Show only this reference",
       focused ? "eye.fill" : "eye"
     ) { [model] in Task { await model.toggleHistoryFocus(id) } }
-    let hide = iconButton(
-      hidden ? "Show in history" : "Hide from history",
-      hidden ? "eye.slash.fill" : "eye.slash"
-    ) { [model] in Task { await model.toggleHistoryHidden(id) } }
-    for button in [focus, hide] {
-      button.controlSize = .small
-      button.isBordered = false
-    }
+    let hide = hideButton(id, hidden: hidden)
+    focus.controlSize = .small
+    focus.isBordered = false
     let cell = ReferenceCell(
       title: title, actions: row([focus, hide], spacing: 2), active: focused || hidden)
     cell.setAccessibilityLabel(description)
     return cell.help(description)
+  }
+
+  private func hideButton(_ id: String, hidden: Bool) -> NSButton {
+    let hide = iconButton(
+      hidden ? "Show in history" : "Hide from history",
+      hidden ? "eye.slash.fill" : "eye.slash"
+    ) { [model] in Task { await model.toggleHistoryHidden(id) } }
+    hide.controlSize = .small
+    hide.isBordered = false
+    return hide
   }
 }
 
