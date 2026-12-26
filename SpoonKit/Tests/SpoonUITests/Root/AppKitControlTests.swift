@@ -181,6 +181,18 @@ struct AppKitControlTests {
     #expect(!FileManager.default.fileExists(atPath: folder.appending(component: name.value).path))
   }
 
+  @Test func cloneLocationPrefersLastUsedFolderWhileItExists() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let fallback = RepositoryCreation.defaultLocation(lastUsed: nil)
+    #expect(RepositoryCreation.defaultLocation(lastUsed: folder.path) == fallback)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    #expect(RepositoryCreation.defaultLocation(lastUsed: folder.path) == folder.path)
+    let file = folder.appending(component: "file")
+    try Data().write(to: file)
+    #expect(RepositoryCreation.defaultLocation(lastUsed: file.path) == fallback)
+  }
+
   @Test func windowWithoutToolbarUsesContentLayout() {
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 640, height: 400),

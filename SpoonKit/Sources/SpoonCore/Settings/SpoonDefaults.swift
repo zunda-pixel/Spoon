@@ -4,6 +4,9 @@ extension Defaults.Keys {
   /// Most-recently-opened first, canonical root paths.
   public static let recentRepositoryPaths = Key<[String]>("recentRepositoryPaths", default: [])
 
+  /// Folder that holds the most recently cloned repository.
+  public static let lastCloneLocation = Key<String?>("lastCloneLocation", default: nil)
+
   /// Per-tool absolute path overrides, keyed by `ExternalTool.rawValue`.
   public static let toolPathOverrides = Key<[String: String]>("toolPathOverrides", default: [:])
 
