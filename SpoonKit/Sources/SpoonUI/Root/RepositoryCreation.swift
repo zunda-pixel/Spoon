@@ -1,4 +1,5 @@
 import AppKit
+import Defaults
 import SpoonCore
 
 enum RepositoryCreation {
@@ -17,6 +18,24 @@ enum RepositoryCreation {
     let path = (parent as NSString).expandingTildeInPath
     return URL(filePath: path, directoryHint: .isDirectory).appending(
       component: name, directoryHint: .isDirectory)
+  }
+
+  /// The last used folder while it still exists, otherwise `~/Developer` or
+  /// `~/Documents`.
+  static func defaultLocation(lastUsed: String?) -> String {
+    var isDirectory: ObjCBool = false
+    if let lastUsed,
+      unsafe FileManager.default.fileExists(atPath: lastUsed, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    {
+      return lastUsed
+    }
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let developer = home.appending(path: "Developer")
+    let location =
+      FileManager.default.fileExists(atPath: developer.path)
+      ? developer : home.appending(path: "Documents")
+    return location.path(percentEncoded: false)
   }
 
   @MainActor
@@ -41,12 +60,8 @@ enum RepositoryCreation {
     let action = clone ? "Clone" : "Create"
     let form = FormSheet("\(action) Repository", action: action)
     let remote = clone ? form.input("URL", prompt: "https://github.com/owner/repo.git") : nil
-    let home = FileManager.default.homeDirectoryForCurrentUser
-    let developer = home.appending(path: "Developer")
-    let location =
-      FileManager.default.fileExists(atPath: developer.path)
-      ? developer : home.appending(path: "Documents")
-    let parent = form.folder(value: location.path(percentEncoded: false))
+    let location = defaultLocation(lastUsed: clone ? Defaults[.lastCloneLocation] : nil)
+    let parent = form.folder(value: location)
     let name = form.input("Folder name")
     let branch = form.input(
       clone ? "Branch" : "Initial branch", value: clone ? "" : "main", prompt: "Default branch")
@@ -95,6 +110,7 @@ enum RepositoryCreation {
               [weak sheet] line in
               Task { @MainActor in sheet?.report(line, busy: true) }
             }
+            Defaults[.lastCloneLocation] = destination.deletingLastPathComponent().path
           } else {
             repo = try await app.createRepository(at: destination, initialBranch: branchName)
           }
