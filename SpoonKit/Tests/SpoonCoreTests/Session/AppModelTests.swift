@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("AppModel")
 struct AppModelTests {
-  @Test func recentsKeepOnlyNewestWorktreeForEachRepository() throws {
+  @Test func recentsPreferTheMainWorktreeOfEachRepository() throws {
     let root = FileManager.default.temporaryDirectory
       .appending(path: "spoon-recents-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -54,13 +54,42 @@ struct AppModelTests {
     #expect(
       AppModel.compactRecents([
         linkedRepository,
-        mainRepository,
         separateRepository,
+        mainRepository,
       ]) == [
-        linkedRepository,
+        mainRepository,
         separateRepository,
       ]
     )
+    // The main worktree wins even when only a linked one was ever opened.
+    #expect(AppModel.compactRecents([linkedRepository]) == [mainRepository])
+  }
+
+  @Test func recentsKeepALinkedWorktreeOfABareRepository() throws {
+    let root = FileManager.default.temporaryDirectory
+      .appending(path: "spoon-recents-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let worktreeAdmin = root.appending(
+      path: "project.git/worktrees/topic",
+      directoryHint: .isDirectory
+    )
+    let linked = root.appending(path: "topic", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: worktreeAdmin, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: linked, withIntermediateDirectories: true)
+    try "gitdir: \(worktreeAdmin.path)\n".write(
+      to: linked.appending(path: ".git"),
+      atomically: true,
+      encoding: .utf8
+    )
+    try "../..\n".write(
+      to: worktreeAdmin.appending(path: "commondir"),
+      atomically: true,
+      encoding: .utf8
+    )
+
+    let repository = Repository(rootURL: linked)
+    #expect(AppModel.compactRecents([repository]) == [repository])
   }
 
   @Test func recentsDropFoldersThatNoLongerExist() throws {
