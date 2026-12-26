@@ -1,7 +1,12 @@
 import AppKit
 import SpoonCore
 
-final class WelcomeController: NSViewController {
+final class WelcomeController: NSViewController, NSSplitViewDelegate {
+  static let recentWidthKey = "welcome.recentWidth"
+  let split = NSSplitView()
+  private var recentWidth =
+    UserDefaults.standard.object(forKey: recentWidthKey) as? Double ?? 304
+  private var laidOutWidth: CGFloat?
   private let list = ListPane("Recent repositories", height: 46)
   private var recents: [Repository] = []
   private weak var owner: SpoonAppDelegate?
@@ -16,6 +21,28 @@ final class WelcomeController: NSViewController {
   override func viewWillAppear() {
     super.viewWillAppear()
     owner?.model.pruneMissingRecents()
+  }
+
+  // The first layout discards earlier divider positions, and a new tab only
+  // takes its window's size later. Restore the chosen width on each resize.
+  override func viewDidLayout() {
+    super.viewDidLayout()
+    let width = view.bounds.width
+    guard width != laidOutWidth else { return }
+    laidOutWidth = nil
+    split.layoutSubtreeIfNeeded()
+    split.setPosition(width - recentWidth - split.dividerThickness, ofDividerAt: 0)
+    split.layoutSubtreeIfNeeded()
+    laidOutWidth = width
+  }
+
+  // Columns that change while the window keeps its size follow the divider.
+  func splitViewDidResizeSubviews(_ notification: Notification) {
+    guard laidOutWidth == view.bounds.width, let recent = split.arrangedSubviews.last,
+      recent.frame.width != recentWidth
+    else { return }
+    recentWidth = recent.frame.width
+    UserDefaults.standard.set(recentWidth, forKey: Self.recentWidthKey)
   }
 
   override func loadView() {
@@ -49,8 +76,16 @@ final class WelcomeController: NSViewController {
     list.table.backgroundColor = .clear
     let caption = label("Recent", .headline, color: .secondaryLabelColor)
     column([caption.inset(12), list], spacing: 0).pin(to: recent, inset: 8, safeArea: true)
-    let split = row([welcome, recent.sized(width: 304)], spacing: 0, alignment: .height)
     view = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 470))
+    split.frame = view.bounds
+    split.isVertical = true
+    split.dividerStyle = .thin
+    split.addArrangedSubview(welcome)
+    split.addArrangedSubview(recent)
+    welcome.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
+    recent.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+    split.setHoldingPriority(.defaultLow + 10, forSubviewAt: 1)
+    split.delegate = self
     split.pin(to: view)
     list.cell = { [weak self] index in
       guard let item = self?.recents[index] else { return NSView() }
