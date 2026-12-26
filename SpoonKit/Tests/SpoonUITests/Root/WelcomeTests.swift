@@ -55,6 +55,26 @@ struct WelcomeTests {
     #expect(abs(UserDefaults.standard.double(forKey: key) - 500) <= 1)
   }
 
+  @Test func newTabKeepsAWidthItsFirstLayoutCannotFit() throws {
+    _ = NSApplication.shared
+    let key = WelcomeController.recentWidthKey
+    let saved = UserDefaults.standard.object(forKey: key)
+    UserDefaults.standard.set(500.0, forKey: key)
+    defer { UserDefaults.standard.set(saved, forKey: key) }
+
+    // The tab loads at 720 points, where only 399 are left for the sidebar.
+    let controller = WelcomeController(owner: SpoonAppDelegate())
+    let tab = show(controller)
+    defer { tab.close() }
+    #expect(sidebarWidth(controller) < 401)
+    // AppKit can repeat the notification without moving the divider.
+    controller.splitViewDidResizeSubviews(
+      Notification(name: NSSplitView.didResizeSubviewsNotification, object: controller.split))
+    resize(tab, controller, width: 1600)
+    #expect(abs(sidebarWidth(controller) - 500) <= 1)
+    #expect(UserDefaults.standard.double(forKey: key) == 500)
+  }
+
   private func show(_ controller: WelcomeController) -> NSWindow {
     let window = NSWindow(contentViewController: controller)
     window.isReleasedWhenClosed = false

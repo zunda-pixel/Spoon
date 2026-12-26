@@ -7,6 +7,7 @@ final class WelcomeController: NSViewController, NSSplitViewDelegate {
   private var recentWidth =
     UserDefaults.standard.object(forKey: recentWidthKey) as? Double ?? 304
   private var laidOutWidth: CGFloat?
+  private var shownRecentWidth: CGFloat?
   private let list = ListPane("Recent repositories", height: 46)
   private var recents: [Repository] = []
   private weak var owner: SpoonAppDelegate?
@@ -33,15 +34,19 @@ final class WelcomeController: NSViewController, NSSplitViewDelegate {
     split.layoutSubtreeIfNeeded()
     split.setPosition(width - recentWidth - split.dividerThickness, ofDividerAt: 0)
     split.layoutSubtreeIfNeeded()
+    shownRecentWidth = split.arrangedSubviews.last?.frame.width
     laidOutWidth = width
   }
 
   // Columns that change while the window keeps its size follow the divider.
+  // AppKit also repeats this without a change, when the sidebar may be
+  // narrower than the chosen width because the window can't fit it.
   func splitViewDidResizeSubviews(_ notification: Notification) {
     guard laidOutWidth == view.bounds.width, let recent = split.arrangedSubviews.last,
-      recent.frame.width != recentWidth
+      recent.frame.width != shownRecentWidth
     else { return }
     recentWidth = recent.frame.width
+    shownRecentWidth = recentWidth
     UserDefaults.standard.set(recentWidth, forKey: Self.recentWidthKey)
   }
 
