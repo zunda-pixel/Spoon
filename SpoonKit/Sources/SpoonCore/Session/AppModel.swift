@@ -149,7 +149,10 @@ public final class AppModel {
     return git
   }
 
-  private func addRecent(_ repository: Repository) {
+  /// Records the repository's main worktree, so opening a linked worktree
+  /// doesn't replace it.
+  private func addRecent(_ openedRepository: Repository) {
+    let repository = Self.mainWorktree(of: openedRepository)
     let groupID = Self.recentGroupID(for: repository)
     var updated = recentRepositories.filter {
       $0.id != repository.id && Self.recentGroupID(for: $0) != groupID
@@ -169,11 +172,32 @@ public final class AppModel {
     }
   }
 
+  /// Keeps one entry per repository, at its newest position, preferring the
+  /// main worktree over linked ones.
   static func compactRecents(_ repositories: [Repository]) -> [Repository] {
     var seenGroupIDs: Set<String> = []
-    return repositories.filter {
+    return repositories.map(mainWorktree(of:)).filter {
       seenGroupIDs.insert(recentGroupID(for: $0)).inserted
     }
+  }
+
+  /// The main worktree of the repository `repository` is a checkout of, or
+  /// `repository` itself when there is none to find (a bare repository, or a
+  /// main worktree whose git directory lives elsewhere).
+  static func mainWorktree(of repository: Repository) -> Repository {
+    let commonDirectory = URL(
+      filePath: recentGroupID(for: repository),
+      directoryHint: .isDirectory
+    )
+    guard
+      let gitDirectory = gitDirectory(at: repository.rootURL),
+      canonicalPath(of: gitDirectory) != canonicalPath(of: commonDirectory),
+      commonDirectory.lastPathComponent == ".git",
+      (try? commonDirectory.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+    else {
+      return repository
+    }
+    return Repository(rootURL: commonDirectory.deletingLastPathComponent())
   }
 
   static func recentGroupID(for repository: Repository) -> String {
